@@ -35,6 +35,10 @@ BASELINE_FILE = os.path.join(STATE_DIR, 'baseline-final-edition.json')
 TMP_DIR = os.environ.get('RUNNER_TEMP', '/tmp')
 BATCH_ASSET = (os.environ.get('BATCH_ASSET') or '').strip()
 COUNT = int(os.environ.get('COUNT') or '1')
+# COUNT<=0 表示「本次跑完所有剩余」，数量由实时缺失清单决定，不写死
+# DEADLINE_SEC: 在运行时限前安全退出（留出 commit 检查点的余量）
+DEADLINE_SEC = int(os.environ.get('DEADLINE_SEC') or '0')
+_T0 = __import__('time').time()
 DRY_RUN = (os.environ.get('DRY_RUN') or 'false').lower() == 'true'
 API = 'https://api.github.com'
 HDR = {'Authorization': f'Bearer {TOKEN}', 'Accept': 'application/vnd.github+json',
@@ -138,19 +142,38 @@ def dst_assets_paginated(rel_id):
 
 
 def asset_ok(a, rec, direction):
-    """A1：逐项核对 9 项，全部一致才允许 skip。
-    direction='src' 比对 source_*；'dst' 比对 target_*。"""
-    if direction == 'src':
-        return (a.get('id') == rec.get('source_asset_id')
-                and a.get('name') == rec.get('filename')
-                and a.get('size') == rec.get('size_bytes')
-                and (a.get('digest') or '').split(':')[-1] == rec.get('source_sha256'))
-    st = a.get('state') or ''   # A1: 以远端实际 state 为准，不看记录的旧值
-    return (a.get('id') == rec.get('target_asset_id')
-            and a.get('name') == rec.get('filename')
-            and a.get('size') == rec.get('target_size')
-            and (a.get('digest') or '').split(':')[-1] == rec.get('target_sha256')
-            and st == 'uploaded')
+    """A1（4C.1 重写）：独立三方比对，禁止自证。
+
+    参数 a 是远端实际资产元数据（src 或 dst），rec 是冻结基线 + 此前检查点。
+    判定一律以**冻结基线 expect**（filename/size/source_sha256）为准，
+    绝不用 a 自身写回 rec 再拿 rec 验 a。
+
+    direction='src'：核对上游实际元数据。
+    direction='dst'：核对目标实际元数据，并要求 state=='uploaded'。
+    """
+    expect_name = rec.get('filename')
+    expect_size = rec.get('size_bytes')
+    expect_sha = rec.get('source_sha256')
+    if not (expect_name and expect_size is not None and expect_sha):
+        return False                      # 基线缺项 → 永远不算已验证
+    if a.get('id') != (rec.get('source_asset_id') if direction == 'src'
+                       else rec.get('target_asset_id') if rec.get('target_asset_id') else a.get('id')):
+        # src 必须有确定的 source_asset_id；dst 允许首次发现（rec 尚无 target_asset_id）
+        if direction == 'src':
+            return False
+        if rec.get('target_asset_id') not in (None, 0) :
+            return False
+    if a.get('name') != expect_name:
+        return False
+    if a.get('size') != expect_size:
+        return False
+    a_sha = (a.get('digest') or '').split(':')[-1]
+    if not a_sha or a_sha != expect_sha:
+        return False
+    if direction == 'dst':
+        if (a.get('state') or '') != 'uploaded':
+            return False
+    return True
 
 
 def sha256_file(p):
@@ -247,18 +270,25 @@ def main():
         names = [a['name'] for a in src['assets']]
         if BATCH_ASSET:
             names = [n for n in names if n == BATCH_ASSET]
-        done = set()
+        skipped, conflicts, copy = set(), set(), []
         for n in sorted(names):
             a = next(x for x in src['assets'] if x['name'] == n)
             rec = st['assets'].get(n, {})
             if a['name'] in dst_idx and asset_ok(dst_idx[n], rec, 'dst'):
                 log(f'[DRY-SKIP-VERIFIED] {n}')
-                done.add(n)
+                skipped.add(n)
                 continue
+            if a['name'] in dst_idx:
+                log(f'[DRY-CONFLICT] {n}: target exists but fails independent verify')
+                conflicts.add(n)
+                continue
+            copy.append(n)
             log(f'[DRY] would copy {n} ({a["size"]} bytes)')
-            if len(done) + 1 >= COUNT:
+            if COUNT > 0 and len(copy) >= COUNT:
                 break
-        log(f'[DRY-SUMMARY] no state changed; verified_skip={len(done)}')
+        log('[DRY-SUMMARY] no state changed; '
+            f'verified_skip={len(skipped)} conflicts={len(conflicts)} '
+            f'would_copy={len(copy)} total={len(src["assets"])}')
         sys.exit(EXIT_OK)
 
     rel = dst_release_get()
@@ -310,17 +340,26 @@ def main():
                 log(f'[CONFLICT] {name} dst_sha={dsha[:12]} src_sha={want[:12]}')
                 fail_exit = RC_CONFLICT
                 continue
-            # 9 项全对才 skip
-            rec.update({'target_asset_id': d['id'], 'target_sha256': dsha,
-                        'target_size': d['size'], 'target_state': d.get('state')})
-            if asset_ok(d, rec, 'dst') and rec.get('verification_status') in (
-                    'HASH_VERIFIED', 'RESTORE_VERIFIED'):
+            # 4C.1：先做独立三方比对（基线 vs 目标实际元数据），通过才允许记 HASH_VERIFIED
+            prior_dst_id = rec.get('target_asset_id')
+            ok = asset_ok(d, rec, 'dst') and (d.get('id') == rec.get('target_asset_id')
+                                              if prior_dst_id else True)
+            if not ok:
+                rec.update({'transfer_status': 'CONFLICT', 'verification_status': 'CONFLICT',
+                            'target_asset_id': d['id'], 'target_sha256': dsha,
+                            'target_size': d['size'], 'target_state': d.get('state'),
+                            'error_reason': 'target asset fails independent verification '
+                                            '(name/size/sha/state mismatch vs frozen baseline)'})
                 save_state(st)
-                log(f'[SKIP-VERIFIED] {name}')
+                log(f'[CONFLICT] {name} dst fails verification: size={d.get("size")} '
+                    f'sha={dsha[:12]} state={d.get("state")}')
+                fail_exit = RC_CONFLICT
                 continue
-            rec.update({'transfer_status': 'TRANSFERRED', 'verification_status': 'HASH_VERIFIED'})
+            rec.update({'target_asset_id': d['id'], 'target_sha256': dsha,
+                        'target_size': d['size'], 'target_state': d.get('state'),
+                        'transfer_status': 'TRANSFERRED', 'verification_status': 'HASH_VERIFIED'})
             save_state(st)
-            log(f'[SKIP-VERIFIED-REBASE] {name}')
+            log(f'[SKIP-VERIFIED-REBASE] {name} (independent verify passed)')
             continue
 
         # ---------- A2 同名不同 sha 且不同 asset_id ----------
@@ -379,7 +418,11 @@ def main():
             except OSError:
                 pass
         processed += 1
-        if processed >= COUNT:
+        if COUNT > 0 and processed >= COUNT:
+            break
+        if DEADLINE_SEC and (__import__('time').time() - _T0) >= DEADLINE_SEC:
+            log(f'[DEADLINE] 已达软时限 {DEADLINE_SEC}s，安全退出；'
+                f'剩余由下次运行从真实远端状态继续')
             break
 
     done = sum(1 for v in st['assets'].values()

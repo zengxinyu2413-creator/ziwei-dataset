@@ -108,6 +108,43 @@ def t_a3():
     ck('A3 no git push || true', not found)
 
 
+
+
+def t_a1_no_self_proof():
+    rec = {'filename': 'x.zst', 'size_bytes': 100, 'source_sha256': 'a'*64,
+           'source_asset_id': 11, 'target_asset_id': 22}
+    good = {'id': 22, 'name': 'x.zst', 'size': 100,
+            'digest': 'sha256:' + 'a'*64, 'state': 'uploaded'}
+    ck('A1 good asset passes', cs.asset_ok(good, rec, 'dst') is True)
+    ck('A1 reject size mismatch', not cs.asset_ok({**good, 'size': 99}, rec, 'dst'))
+    ck('A1 reject sha mismatch', not cs.asset_ok({**good, 'digest': 'sha256:' + 'b'*64}, rec, 'dst'))
+    ck('A1 reject missing digest', not cs.asset_ok({**good, 'digest': ''}, rec, 'dst'))
+    ck('A1 reject name mismatch', not cs.asset_ok({**good, 'name': 'y.zst'}, rec, 'dst'))
+    ck('A1 reject not-uploaded state', not cs.asset_ok({**good, 'state': 'starter'}, rec, 'dst'))
+    ck('A1 reject wrong target asset id', not cs.asset_ok({**good, 'id': 99}, rec, 'dst'))
+    rec2 = dict(rec); rec2['source_sha256'] = ''
+    ck('A1 missing baseline sha never passes', not cs.asset_ok(good, rec2, 'dst'))
+    srcA = {'id': 11, 'name': 'x.zst', 'size': 100, 'digest': 'sha256:' + 'a'*64}
+    ck('A1 src asset passes', cs.asset_ok(srcA, rec, 'src') is True)
+    ck('A1 reject src asset id mismatch', not cs.asset_ok({**srcA, 'id': 99}, rec, 'src'))
+
+
+def t_a1_rebase_requires_verify():
+    src_txt = open(os.path.join(HERE, 'cloud_sync.py'), encoding='utf-8').read()
+    ck('A1 rebase branch exists', 'SKIP-VERIFIED-REBASE' in src_txt)
+    i = src_txt.index('SKIP-VERIFIED-REBASE')
+    seg = src_txt[max(0, i-1600):i]
+    ck('A1 rebase gated by independent ok', 'if not ok:' in seg)
+    ck('A1 rebase failure is CONFLICT', 'RC_CONFLICT' in seg)
+
+
+def t_dryrun_counts():
+    src_txt = open(os.path.join(HERE, 'cloud_sync.py'), encoding='utf-8').read()
+    ck('A5 dry-run reports verified_skip',
+       'verified_skip=' in src_txt and 'would_copy=' in src_txt and 'conflicts=' in src_txt)
+
+
 t_a1(); t_a2(); t_a4(); t_a6(); t_a5(); t_a8(); t_a3()
+t_a1_no_self_proof(); t_a1_rebase_requires_verify(); t_dryrun_counts()
 print(f'\nTOTAL pass={PASS} fail={FAIL}')
 sys.exit(0 if FAIL == 0 else 1)

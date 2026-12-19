@@ -11,9 +11,9 @@ on:
         required: false
         default: ''
       count:
-        description: '本次最多处理几个附件'
+        description: '本次最多处理几个附件（0=全部剩余,由实时缺失清单决定）'
         required: false
-        default: '1'
+        default: '0'
       dry_run:
         description: '仅校验不复制'
         required: false
@@ -46,6 +46,57 @@ jobs:
       - name: Install deps
         run: pip install --no-cache-dir requests
 
+      - name: Compute live missing count (no hardcoding)
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python - <<'PYEOF'
+          import os,json,urllib.request
+          tok=os.environ['GH_TOKEN']
+          def get(u):
+              r=urllib.request.Request(u,headers={'Authorization':'Bearer '+tok,
+                  'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'})
+              return json.load(urllib.request.urlopen(r,timeout=60))
+          # 上游附件全集
+          src={};page=1
+          while True:
+              b=get(f"https://api.github.com/repos/Renhuai123/ziwei-doushu/releases?per_page=100&page={page}")
+              ok=[x for x in b if x['tag_name']=='final-edition']
+              if ok: break
+              if len(b)<100: ok=[];break
+              page+=1
+          rel=ok[0]; page=1
+          while True:
+              a=get(f"https://api.github.com/repos/Renhuai123/ziwei-doushu/releases/{rel['id']}/assets?per_page=100&page={page}")
+              if not a: break
+              for x in a: src[x['name']]=x
+              if len(a)<100: break
+              page+=1
+          # 目标已有
+          dst=set();page=1
+          while True:
+              b=get(f"https://api.github.com/repos/zengxinyu2413-creator/ziwei-dataset/releases?per_page=100&page={page}")
+              t=[x for x in b if x['tag_name']=='final-edition-original']
+              if t: break
+              if len(b)<100: t=[];break
+              page+=1
+          if t:
+              rid=t[0]['id'];page=1
+              while True:
+                  a=get(f"https://api.github.com/repos/zengxinyu2413-creator/ziwei-dataset/releases/{rid}/assets?per_page=100&page={page}")
+                  if not a: break
+                  for x in a: dst.add(x['name'])
+                  if len(a)<100: break
+                  page+=1
+          missing=sorted(n for n in src if n not in dst)
+          print(f"src={len(src)} dst={len(dst)} missing={len(missing)}")
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write(f"missing={len(missing)}\n")
+              f.write("missing_names="+",".join(missing[:5])+"\n")
+          PYEOF
+
       - name: Run sync
         env:
           SYNC_ROOT: ${{ github.workspace }}/sync
@@ -57,6 +108,7 @@ jobs:
           BATCH_ASSET: ${{ github.event.inputs.batch }}
           COUNT: ${{ github.event.inputs.count }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          DEADLINE_SEC: '19800'   # 5.5h 软时限，timeout 6h 前安全退出
         run: python sync/cloud_sync.py
 
       - name: Commit checkpoint

@@ -9,8 +9,8 @@ on:
         description: 'sample | structure'
         required: true
         default: 'sample'
-      asset:
-        description: '附件名，例如 jiazi-00-jiazi.jsonl.zst'
+      assets:
+        description: '附件名，多个用逗号分隔'
         required: true
         default: 'MANIFEST.json'
 
@@ -24,7 +24,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,10 +32,36 @@ jobs:
           python-version: '3.12'
       - name: Install deps
         run: pip install --no-cache-dir requests zstandard
+      - name: Validate inputs
+        env:
+          IN_MODE: ${{ github.event.inputs.mode }}
+          IN_ASSETS: ${{ github.event.inputs.assets }}
+        run: |
+          set -euo pipefail
+          case "$IN_MODE" in
+            sample|structure) ;;
+            *) echo "bad MODE: $IN_MODE"; exit 2 ;;
+          esac
+          if ! echo "$IN_ASSETS" | grep -Eq '^[A-Za-z0-9._,-]{1,2000}$'; then
+            echo "bad ASSETS: $IN_ASSETS"; exit 2
+          fi
       - name: Run verification
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SRC_REPO: zengxinyu2413-creator/ziwei-dataset
           DST_REPO: zengxinyu2413-creator/ziwei-dataset
           DST_TAG: final-edition-original
-        run: python sync/restore_verify.py "${{ github.event.inputs.mode }}" "${{ github.event.inputs.asset }}"
+          MODE: ${{ github.event.inputs.mode }}
+          ASSETS: ${{ github.event.inputs.assets }}
+        run: |
+          set -uo pipefail
+          rc=0
+          IFS=',' read -ra ARR <<< "$ASSETS"
+          for a in "${ARR[@]}"; do
+            echo "===== $MODE $a ====="
+            ASSET="$a" python sync/restore_verify.py || rc=$?
+            if [ "$rc" -ne 0 ]; then
+              echo "VERIFY_FAILED asset=$a rc=$rc"
+              exit "$rc"
+            fi
+          done
+          echo "ALL_VERIFY_OK"

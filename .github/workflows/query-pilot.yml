@@ -32,9 +32,9 @@ on:
         required: false
         default: '2000'
       upload_pack:
-        description: '是否把 pack+索引上传为新 Release 资产（false=只写 bench JSON）'
+        description: '是否把 pack+索引上传为新 Release 资产（默认 true；false 将跳过真实远程 Range 验收）'
         required: false
-        default: 'false'
+        default: 'true'
       release_tag:
         description: '派生查询层 Release tag（pilot）'
         required: false
@@ -64,7 +64,7 @@ jobs:
       LIMIT: ${{ github.event.inputs.limit }}
       UPLOAD_PACK: ${{ github.event.inputs.upload_pack }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ZIWEI_QUERY_CACHE: ${{ runner.temp }}/query_cache
+      ZIWEI_QUERY_CACHE: /tmp/ziwei_query_cache
 
     steps:
       - uses: actions/checkout@v4
@@ -143,8 +143,11 @@ jobs:
         if: ${{ github.event.inputs.upload_pack == 'true' }}
         run: |
           set -euo pipefail
+          SRC="$RUNNER_TEMP/$ASSET"
+          extra=""
+          if [ -f "$SRC" ]; then extra="--source-chunk $SRC --source-asset $(basename "$ASSET")"; fi
           python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
-            --asset "$ASSET" --sample-n "$SAMPLE_N" \
+            --asset "$ASSET" --sample-n "$SAMPLE_N" --require-206 $extra \
             --out "sync/bench/bench_remote_${ASSET}.json"
 
       - name: Commit bench JSON (never data)

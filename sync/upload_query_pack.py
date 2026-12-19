@@ -21,6 +21,10 @@ def main(argv=None):
     ap.add_argument('--tag', required=True)
     ap.add_argument('--pack-dir', required=True)
     ap.add_argument('--title', default='')
+    ap.add_argument('--publish', action='store_true',
+                    help='发布为正式 Release（默认创建 draft，禁止自动公开发布未验收数据）')
+    ap.add_argument('--clobber', action='store_true',
+                    help='允许覆盖同名资产（默认禁止；覆盖会破坏已发布索引的可追溯性）')
     args = ap.parse_args(argv)
 
     if args.tag in FORBIDDEN_TAGS:
@@ -41,11 +45,22 @@ def main(argv=None):
     subprocess.run(['gh', 'release', 'create', args.tag, '--repo', args.repo,
                     '--title', args.title or f'query pilot {args.tag}',
                     '--notes', 'Derived query pack (independent zstd frames). Pilot only. '
-                               'Not the original data layer.'],
+                               'Not the original data layer.']
+                   + ([] if args.publish else ['--draft']),
                    check=False)
     for p in files:
-        subprocess.run(['gh', 'release', 'upload', args.tag, p, '--repo', args.repo,
-                        '--clobber'], check=True)
+        # 默认禁止 --clobber：已发布资产的覆盖会破坏索引可追溯性
+        existing = subprocess.run(
+            ['gh', 'api', f'repos/{args.repo}/releases/tags/{args.tag}',
+             '--jq', '.assets[].name'],
+            capture_output=True, text=True, check=False).stdout.split()
+        if os.path.basename(p) in existing and not args.clobber:
+            raise SystemExit(f'ASSET_EXISTS: {os.path.basename(p)} already in {args.tag}; '
+                             f'refusing to overwrite (pass --clobber to force)')
+        cmd = ['gh', 'release', 'upload', args.tag, p, '--repo', args.repo]
+        if args.clobber:
+            cmd.append('--clobber')
+        subprocess.run(cmd, check=True)
     print(json.dumps({'uploaded': [os.path.basename(x) for x in files], 'tag': args.tag},
                      ensure_ascii=False))
     return 0

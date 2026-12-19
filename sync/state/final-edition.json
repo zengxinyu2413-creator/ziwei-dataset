@@ -972,12 +972,13 @@
    "size_bytes": 5981,
    "source_sha256": "31193611db0b86d70a5b0e94fbe6d13961d4f283ec0dcf2aa872775f9b9326f1",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904537816,
+   "target_sha256": "31193611db0b86d70a5b0e94fbe6d13961d4f283ec0dcf2aa872775f9b9326f1",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:20:22Z",
+   "error_reason": "",
+   "target_size": 5981
   },
   "MANIFEST.json": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -994,5 +995,6 @@
    "last_attempt": null,
    "error_reason": ""
   }
- }
+ },
+ "updated_at": "2026-12-19T05:20:23Z"
 }

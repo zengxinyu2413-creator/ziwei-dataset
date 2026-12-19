@@ -349,12 +349,13 @@
    "size_bytes": 625066153,
    "source_sha256": "009c6c15b4795f4ca6d4e9d960be45ffc29b3fa986ccf114bcbe915bfa87246e",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904574639,
+   "target_sha256": "009c6c15b4795f4ca6d4e9d960be45ffc29b3fa986ccf114bcbe915bfa87246e",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:33:12Z",
+   "error_reason": "",
+   "target_size": 625066153
   },
   "jiazi-22-bingxu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1008,5 +1009,5 @@
    "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:32:01Z"
+ "updated_at": "2026-12-19T05:33:31Z"
 }

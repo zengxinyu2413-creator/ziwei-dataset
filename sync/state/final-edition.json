@@ -272,12 +272,13 @@
    "size_bytes": 619794106,
    "source_sha256": "49d52a115d751553e3b33a6a503b03f44f28af04dcf4efff154f9948718f3a8e",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904549231,
+   "target_sha256": "49d52a115d751553e3b33a6a503b03f44f28af04dcf4efff154f9948718f3a8e",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:24:23Z",
+   "error_reason": "",
+   "target_size": 619794106
   },
   "jiazi-15-jimao.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1002,5 +1003,5 @@
    "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:24:00Z"
+ "updated_at": "2026-12-19T05:24:52Z"
 }

@@ -18,7 +18,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:23:58Z",
    "error_reason": "",
-   "target_size": 12865633
+   "target_size": 12865633,
+   "target_state": "uploaded"
   },
   "global-true-solar-time.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -34,7 +35,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:23:31Z",
    "error_reason": "",
-   "target_size": 999250
+   "target_size": 999250,
+   "target_state": "uploaded"
   },
   "yangzhai-64-tianji.json.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -50,7 +52,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:22:16Z",
    "error_reason": "",
-   "target_size": 13492
+   "target_size": 13492,
+   "target_state": "uploaded"
   },
   "query-offline.mjs": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -66,7 +69,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:22:42Z",
    "error_reason": "",
-   "target_size": 14408
+   "target_size": 14408,
+   "target_state": "uploaded"
   },
   "jiazi-06-gengwu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -142,7 +146,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:25:50Z",
    "error_reason": "",
-   "target_size": 620099302
+   "target_size": 620099302,
+   "target_state": "uploaded"
   },
   "jiazi-03-dingmao.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -183,12 +188,14 @@
    "size_bytes": 638760791,
    "source_sha256": "58a65c90630d3fc9f107b9eb077c06497a889e63ecaecf703970ecf533a120a7",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904592733,
+   "target_sha256": "58a65c90630d3fc9f107b9eb077c06497a889e63ecaecf703970ecf533a120a7",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:40:02Z",
+   "error_reason": "",
+   "target_size": 638760791,
+   "target_state": "uploaded"
   },
   "jiazi-08-renshen.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -228,12 +235,14 @@
    "size_bytes": 628304226,
    "source_sha256": "bc67f66b63d1b922336f05a0dac7d2ee1c04f3355c57b3fbbd76b80ef2b2813e",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904587599,
+   "target_sha256": "bc67f66b63d1b922336f05a0dac7d2ee1c04f3355c57b3fbbd76b80ef2b2813e",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:38:10Z",
+   "error_reason": "",
+   "target_size": 628304226,
+   "target_state": "uploaded"
   },
   "jiazi-12-bingzi.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -279,7 +288,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:24:23Z",
    "error_reason": "",
-   "target_size": 619794106
+   "target_size": 619794106,
+   "target_state": "uploaded"
   },
   "jiazi-15-jimao.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -355,7 +365,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:33:12Z",
    "error_reason": "",
-   "target_size": 625066153
+   "target_size": 625066153,
+   "target_state": "uploaded"
   },
   "jiazi-22-bingxu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -380,12 +391,14 @@
    "size_bytes": 636037711,
    "source_sha256": "9ee9dd65fc0ab95811c5734a72a5b2ce87ea6c825fb08111c4e3fa06cb27a54b",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904588508,
+   "target_sha256": "9ee9dd65fc0ab95811c5734a72a5b2ce87ea6c825fb08111c4e3fa06cb27a54b",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:38:31Z",
+   "error_reason": "",
+   "target_size": 636037711,
+   "target_state": "uploaded"
   },
   "jiazi-20-jiashen.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -440,12 +453,14 @@
    "size_bytes": 638711568,
    "source_sha256": "ac6a2d6982ba6f0fd56d8325d6cf5cdd1fa7d670c8a4c04dfb445d5eb64ed21a",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904591872,
+   "target_sha256": "ac6a2d6982ba6f0fd56d8325d6cf5cdd1fa7d670c8a4c04dfb445d5eb64ed21a",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:39:40Z",
+   "error_reason": "",
+   "target_size": 638711568,
+   "target_state": "uploaded"
   },
   "jiazi-26-gengyin.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -476,7 +491,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:27:37Z",
    "error_reason": "",
-   "target_size": 620652758
+   "target_size": 620652758,
+   "target_state": "uploaded"
   },
   "jiazi-28-renchen.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -507,7 +523,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:34:42Z",
    "error_reason": "",
-   "target_size": 626235523
+   "target_size": 626235523,
+   "target_state": "uploaded"
   },
   "jiazi-30-jiawu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -532,12 +549,14 @@
    "size_bytes": 637783304,
    "source_sha256": "f6544b84916a5c4387d0601e111323da7db213df063f0225dd07d1c8af58cd6d",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904589546,
+   "target_sha256": "f6544b84916a5c4387d0601e111323da7db213df063f0225dd07d1c8af58cd6d",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:38:53Z",
+   "error_reason": "",
+   "target_size": 637783304,
+   "target_state": "uploaded"
   },
   "jiazi-31-yiwei.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -613,7 +632,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:31:41Z",
    "error_reason": "",
-   "target_size": 622020112
+   "target_size": 622020112,
+   "target_state": "uploaded"
   },
   "jiazi-32-bingshen.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -668,12 +688,14 @@
    "size_bytes": 627428664,
    "source_sha256": "4dce386b429af755619d90d1307d08a8c6e2c124876e1cdae832ce100f8abaa2",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904585978,
+   "target_sha256": "4dce386b429af755619d90d1307d08a8c6e2c124876e1cdae832ce100f8abaa2",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:37:27Z",
+   "error_reason": "",
+   "target_size": 627428664,
+   "target_state": "uploaded"
   },
   "jiazi-42-bingwu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -764,7 +786,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:28:47Z",
    "error_reason": "",
-   "target_size": 621036582
+   "target_size": 621036582,
+   "target_state": "uploaded"
   },
   "jiazi-46-gengxu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -804,12 +827,14 @@
    "size_bytes": 627978770,
    "source_sha256": "6228689fa216af9a1f33c23da3052c1284aa611e153a1deb92f60c167c0ab83a",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904586707,
+   "target_sha256": "6228689fa216af9a1f33c23da3052c1284aa611e153a1deb92f60c167c0ab83a",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:37:46Z",
+   "error_reason": "",
+   "target_size": 627978770,
+   "target_state": "uploaded"
   },
   "jiazi-50-jiayin.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -900,7 +925,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:30:13Z",
    "error_reason": "",
-   "target_size": 621105946
+   "target_size": 621105946,
+   "target_state": "uploaded"
   },
   "jiazi-55-jiwei.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -955,12 +981,14 @@
    "size_bytes": 626455595,
    "source_sha256": "66cb9d38479a3b7aac0f62cdf54ebb815c9ab0996ef2ec57e448cc779427c2b5",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
+   "target_asset_id": 904582676,
+   "target_sha256": "66cb9d38479a3b7aac0f62cdf54ebb815c9ab0996ef2ec57e448cc779427c2b5",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
    "last_attempt": null,
-   "error_reason": ""
+   "error_reason": "",
+   "target_size": 626455595,
+   "target_state": "uploaded"
   },
   "jiazi-57-xinyou.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -970,12 +998,14 @@
    "size_bytes": 638196861,
    "source_sha256": "0742c747fc2853af47c2ae93d2641a86607668f0565466c1afc1c5f7b3d7bd93",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904590358,
+   "target_sha256": "0742c747fc2853af47c2ae93d2641a86607668f0565466c1afc1c5f7b3d7bd93",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:39:14Z",
+   "error_reason": "",
+   "target_size": 638196861,
+   "target_state": "uploaded"
   },
   "SHA256SUMS.txt": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -991,7 +1021,8 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:20:22Z",
    "error_reason": "",
-   "target_size": 5981
+   "target_size": 5981,
+   "target_state": "uploaded"
   },
   "MANIFEST.json": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1007,8 +1038,9 @@
    "verification_status": "HASH_VERIFIED",
    "last_attempt": "2026-12-19T05:23:06Z",
    "error_reason": "",
-   "target_size": 22998
+   "target_size": 22998,
+   "target_state": "uploaded"
   }
  },
- "updated_at": "2026-12-19T05:35:17Z"
+ "updated_at": "2026-12-19T05:40:24Z"
 }

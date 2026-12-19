@@ -1,0 +1,405 @@
+{
+ "source_repo": "Renhuai123/ziwei-doushu",
+ "source_release_id": 480246450,
+ "source_tag": "final-edition",
+ "target_repo": "zengxinyu2413-creator/ziwei-dataset",
+ "target_tag": "final-edition-original",
+ "assets": {
+  "solar-to-universal-bc4713-ad2099.jsonl.zst": {
+   "asset_id": 873865241,
+   "filename": "solar-to-universal-bc4713-ad2099.jsonl.zst",
+   "size": 12865633,
+   "sha256": "518f7a660ee88772dabea29cc1bb358389f013b16352bd84acd8ea089c26e8a2"
+  },
+  "global-true-solar-time.jsonl.zst": {
+   "asset_id": 873866034,
+   "filename": "global-true-solar-time.jsonl.zst",
+   "size": 999250,
+   "sha256": "dc90e2051a21c82aae13518c9bbc905286d4ed9dea7a681c92f3b8ca608974cc"
+  },
+  "yangzhai-64-tianji.json.zst": {
+   "asset_id": 873866226,
+   "filename": "yangzhai-64-tianji.json.zst",
+   "size": 13492,
+   "sha256": "55491eab19682625449c069279afec54c9d5e254e2ba79f210e09612ba094e41"
+  },
+  "query-offline.mjs": {
+   "asset_id": 873866402,
+   "filename": "query-offline.mjs",
+   "size": 14408,
+   "sha256": "634e6a187fe0a67f1256bc47c8a39ab5d35039465fbcaf77bb3e17142a80488c"
+  },
+  "jiazi-06-gengwu.jsonl.zst": {
+   "asset_id": 874821663,
+   "filename": "jiazi-06-gengwu.jsonl.zst",
+   "size": 646832396,
+   "sha256": "b8de8d56d7c8099874af1649bf801420b05f5512bfc8cff80dc287164395cd72"
+  },
+  "jiazi-02-bingyin.jsonl.zst": {
+   "asset_id": 874855095,
+   "filename": "jiazi-02-bingyin.jsonl.zst",
+   "size": 654041690,
+   "sha256": "27e899a5c995db34a367d22bab7df14651d923b8a576bd5c6069990c7281e225"
+  },
+  "jiazi-05-jisi.jsonl.zst": {
+   "asset_id": 874903574,
+   "filename": "jiazi-05-jisi.jsonl.zst",
+   "size": 640909097,
+   "sha256": "cc36320117ee451a43cca5ce1ce9db91e0861720d761d0e72fc1a4f28dfb5d33"
+  },
+  "jiazi-01-yichou.jsonl.zst": {
+   "asset_id": 874917077,
+   "filename": "jiazi-01-yichou.jsonl.zst",
+   "size": 652163047,
+   "sha256": "5fa2f9ec0e751e65aaaa03e695a906788172eb76818fd72cdac15eb30635c3a8"
+  },
+  "jiazi-04-wuchen.jsonl.zst": {
+   "asset_id": 874931727,
+   "filename": "jiazi-04-wuchen.jsonl.zst",
+   "size": 620099302,
+   "sha256": "0f6007e85ee91936d1444bc8be1a78cca343b2df8c99d935cd6dc9c2baf43159"
+  },
+  "jiazi-03-dingmao.jsonl.zst": {
+   "asset_id": 874981423,
+   "filename": "jiazi-03-dingmao.jsonl.zst",
+   "size": 649187495,
+   "sha256": "9d2fd82243737966b74e5c4db29c295b67f36091c60fdeded1dd7bef1321cdee"
+  },
+  "jiazi-00-jiazi.jsonl.zst": {
+   "asset_id": 875029502,
+   "filename": "jiazi-00-jiazi.jsonl.zst",
+   "size": 654639549,
+   "sha256": "e6d4fd22ec57a256a074e5bffcacc0749dab120630969c8c3f08d7739f6dab71"
+  },
+  "jiazi-07-xinwei.jsonl.zst": {
+   "asset_id": 875086847,
+   "filename": "jiazi-07-xinwei.jsonl.zst",
+   "size": 638760791,
+   "sha256": "58a65c90630d3fc9f107b9eb077c06497a889e63ecaecf703970ecf533a120a7"
+  },
+  "jiazi-08-renshen.jsonl.zst": {
+   "asset_id": 875635901,
+   "filename": "jiazi-08-renshen.jsonl.zst",
+   "size": 644512353,
+   "sha256": "f53e27e8633e3d3e4448f6421f4ba1d1d98ee202cd547d6b34521b03555dd168"
+  },
+  "jiazi-10-jiaxu.jsonl.zst": {
+   "asset_id": 875687291,
+   "filename": "jiazi-10-jiaxu.jsonl.zst",
+   "size": 654100991,
+   "sha256": "5fa95002555ea65b8aca7ca1970b13738bb2d1b1f368896840f3a80ce71ae8c8"
+  },
+  "jiazi-09-guiyou.jsonl.zst": {
+   "asset_id": 875725028,
+   "filename": "jiazi-09-guiyou.jsonl.zst",
+   "size": 628304226,
+   "sha256": "bc67f66b63d1b922336f05a0dac7d2ee1c04f3355c57b3fbbd76b80ef2b2813e"
+  },
+  "jiazi-12-bingzi.jsonl.zst": {
+   "asset_id": 875747217,
+   "filename": "jiazi-12-bingzi.jsonl.zst",
+   "size": 653543776,
+   "sha256": "02b01afe749ab69b7e42a92f6e017e74d4d4d6ac4ffc11bbbfce58c492076d37"
+  },
+  "jiazi-11-yihai.jsonl.zst": {
+   "asset_id": 875757802,
+   "filename": "jiazi-11-yihai.jsonl.zst",
+   "size": 650700021,
+   "sha256": "a9f8ae7093b4d4243227e54d048c9851ad2bf182a4edd8bf7cc04d8acd9d0842"
+  },
+  "jiazi-14-wuyin.jsonl.zst": {
+   "asset_id": 875767250,
+   "filename": "jiazi-14-wuyin.jsonl.zst",
+   "size": 619794106,
+   "sha256": "49d52a115d751553e3b33a6a503b03f44f28af04dcf4efff154f9948718f3a8e"
+  },
+  "jiazi-15-jimao.jsonl.zst": {
+   "asset_id": 875776039,
+   "filename": "jiazi-15-jimao.jsonl.zst",
+   "size": 640272981,
+   "sha256": "ee4d88e8e3fa630d9fe6c954a2b83bb509c5e1fdd481e3de80af3b6285270356"
+  },
+  "jiazi-13-dingchou.jsonl.zst": {
+   "asset_id": 875787636,
+   "filename": "jiazi-13-dingchou.jsonl.zst",
+   "size": 649328289,
+   "sha256": "6777b8d54573181bad04e35d153bef1604a3e2ea0f8ad9f74a61ce41781e0ef5"
+  },
+  "jiazi-18-renwu.jsonl.zst": {
+   "asset_id": 876417099,
+   "filename": "jiazi-18-renwu.jsonl.zst",
+   "size": 645472514,
+   "sha256": "ca16050741e11e93e8176006f6dc34ec4b6ddf48449e186c7e22b32792db3d08"
+  },
+  "jiazi-16-gengchen.jsonl.zst": {
+   "asset_id": 876425065,
+   "filename": "jiazi-16-gengchen.jsonl.zst",
+   "size": 646938142,
+   "sha256": "bea5019b0d13da9afd50136a05326c74114864bd19a97b928240c51126d38f36"
+  },
+  "jiazi-19-guiwei.jsonl.zst": {
+   "asset_id": 876434860,
+   "filename": "jiazi-19-guiwei.jsonl.zst",
+   "size": 625066153,
+   "sha256": "009c6c15b4795f4ca6d4e9d960be45ffc29b3fa986ccf114bcbe915bfa87246e"
+  },
+  "jiazi-22-bingxu.jsonl.zst": {
+   "asset_id": 876442765,
+   "filename": "jiazi-22-bingxu.jsonl.zst",
+   "size": 653087107,
+   "sha256": "c80ed6f9fdddd565855a887d84d70f3c96a4321c290ad20d30b6de7cf20b2d88"
+  },
+  "jiazi-17-xinsi.jsonl.zst": {
+   "asset_id": 876451870,
+   "filename": "jiazi-17-xinsi.jsonl.zst",
+   "size": 636037711,
+   "sha256": "9ee9dd65fc0ab95811c5734a72a5b2ce87ea6c825fb08111c4e3fa06cb27a54b"
+  },
+  "jiazi-20-jiashen.jsonl.zst": {
+   "asset_id": 876459621,
+   "filename": "jiazi-20-jiashen.jsonl.zst",
+   "size": 652374197,
+   "sha256": "2e6905cb4146efbb09148a653a6d683066b5b8426ff88bc688cc5c04ae2b1c74"
+  },
+  "jiazi-21-yiyou.jsonl.zst": {
+   "asset_id": 876467664,
+   "filename": "jiazi-21-yiyou.jsonl.zst",
+   "size": 651577175,
+   "sha256": "66f9494733ea48e8d07127d9ade001947026411fa1bdda9760259347a49ee529"
+  },
+  "jiazi-23-dinghai.jsonl.zst": {
+   "asset_id": 876477231,
+   "filename": "jiazi-23-dinghai.jsonl.zst",
+   "size": 648013511,
+   "sha256": "ff95ae279557986ad1babafcf1a2895477a6c3bee804f7c174bbc9b7301cddea"
+  },
+  "jiazi-25-jichou.jsonl.zst": {
+   "asset_id": 877280683,
+   "filename": "jiazi-25-jichou.jsonl.zst",
+   "size": 638711568,
+   "sha256": "ac6a2d6982ba6f0fd56d8325d6cf5cdd1fa7d670c8a4c04dfb445d5eb64ed21a"
+  },
+  "jiazi-26-gengyin.jsonl.zst": {
+   "asset_id": 877298991,
+   "filename": "jiazi-26-gengyin.jsonl.zst",
+   "size": 646175282,
+   "sha256": "7d9c5d8cc2cf1eef3b4f5110e42a894cc4ae8fc039088b3653e60b9ddc95aa63"
+  },
+  "jiazi-24-wuzi.jsonl.zst": {
+   "asset_id": 877310802,
+   "filename": "jiazi-24-wuzi.jsonl.zst",
+   "size": 620652758,
+   "sha256": "50815ba7928a14530378a1b88158996efc17dfac4c11c49de100c5e325886e4f"
+  },
+  "jiazi-28-renchen.jsonl.zst": {
+   "asset_id": 877320784,
+   "filename": "jiazi-28-renchen.jsonl.zst",
+   "size": 645488925,
+   "sha256": "1868f0bd70591374fe6fd9b10560f7799389c89ee76ad8285964b15127f151ae"
+  },
+  "jiazi-29-guisi.jsonl.zst": {
+   "asset_id": 877330100,
+   "filename": "jiazi-29-guisi.jsonl.zst",
+   "size": 626235523,
+   "sha256": "7e7c165ae057f092501fc2cc1617a27602e16ec476efc3b381d8af9faf13905d"
+  },
+  "jiazi-30-jiawu.jsonl.zst": {
+   "asset_id": 877351790,
+   "filename": "jiazi-30-jiawu.jsonl.zst",
+   "size": 651891409,
+   "sha256": "e96e6b818e82143925301d6a50ddc5218fc2b7b1057efe2f37b3f7180eda593a"
+  },
+  "jiazi-27-xinmao.jsonl.zst": {
+   "asset_id": 877374717,
+   "filename": "jiazi-27-xinmao.jsonl.zst",
+   "size": 637783304,
+   "sha256": "f6544b84916a5c4387d0601e111323da7db213df063f0225dd07d1c8af58cd6d"
+  },
+  "jiazi-31-yiwei.jsonl.zst": {
+   "asset_id": 877393238,
+   "filename": "jiazi-31-yiwei.jsonl.zst",
+   "size": 651003915,
+   "sha256": "4c5e53adbcd269b19eeb9870a891b3b6ea7d0355dd09e01646eb45a7b6783f74"
+  },
+  "jiazi-35-jihai.jsonl.zst": {
+   "asset_id": 878118482,
+   "filename": "jiazi-35-jihai.jsonl.zst",
+   "size": 642118471,
+   "sha256": "ec4516716e2c8cb76f3521381fa17c99be22c97b9bb2b16973df4552ee8987a2"
+  },
+  "jiazi-33-dingyou.jsonl.zst": {
+   "asset_id": 878171501,
+   "filename": "jiazi-33-dingyou.jsonl.zst",
+   "size": 649733588,
+   "sha256": "76797bbf132b9839d3a2db0bbe100a1b4ea837d792698ff854ede4f20c0bf108"
+  },
+  "jiazi-36-gengzi.jsonl.zst": {
+   "asset_id": 878225111,
+   "filename": "jiazi-36-gengzi.jsonl.zst",
+   "size": 648660867,
+   "sha256": "be197d4312d6c2013c20c60a929eeed8367958225d72ea04e1242fec97b69b68"
+  },
+  "jiazi-34-wuxu.jsonl.zst": {
+   "asset_id": 878283905,
+   "filename": "jiazi-34-wuxu.jsonl.zst",
+   "size": 622020112,
+   "sha256": "de743e412234153af9a4c01e42b700492ed6e4b1095e085fee4c400ffb7f1669"
+  },
+  "jiazi-32-bingshen.jsonl.zst": {
+   "asset_id": 878316493,
+   "filename": "jiazi-32-bingshen.jsonl.zst",
+   "size": 653952356,
+   "sha256": "a38f7088c2f372d0ca947a4eda1b35bbcab2d8b359b9151a249c2a06e9dd6102"
+  },
+  "jiazi-38-renyin.jsonl.zst": {
+   "asset_id": 878334342,
+   "filename": "jiazi-38-renyin.jsonl.zst",
+   "size": 644680164,
+   "sha256": "0ffc447a7281a3189da2a05dd86ab8f2ff5fd679537e2ce435aafb684077eff1"
+  },
+  "jiazi-37-xinchou.jsonl.zst": {
+   "asset_id": 878355544,
+   "filename": "jiazi-37-xinchou.jsonl.zst",
+   "size": 639480752,
+   "sha256": "df7a7d113b3f08e9c50813c38a69050e6aa383749f3bdda007b167708cc6ffe5"
+  },
+  "jiazi-39-guimao.jsonl.zst": {
+   "asset_id": 878382459,
+   "filename": "jiazi-39-guimao.jsonl.zst",
+   "size": 627428664,
+   "sha256": "4dce386b429af755619d90d1307d08a8c6e2c124876e1cdae832ce100f8abaa2"
+  },
+  "jiazi-42-bingwu.jsonl.zst": {
+   "asset_id": 879290153,
+   "filename": "jiazi-42-bingwu.jsonl.zst",
+   "size": 654770806,
+   "sha256": "9c166a984da4a70f186dadd67c2d556100c01e37f60d94c8afa8513e1abe61db"
+  },
+  "jiazi-40-jiachen.jsonl.zst": {
+   "asset_id": 879329224,
+   "filename": "jiazi-40-jiachen.jsonl.zst",
+   "size": 655085949,
+   "sha256": "4a1722e2ac849db61726c2990d386059db7889d1106a62073e9b68d05eb7d1e9"
+  },
+  "jiazi-43-dingwei.jsonl.zst": {
+   "asset_id": 879379211,
+   "filename": "jiazi-43-dingwei.jsonl.zst",
+   "size": 648433414,
+   "sha256": "c4d87eba29359d5b9807d7c63882c73b2f304ab098c34b3d9b1e9e0e08d11a27"
+  },
+  "jiazi-41-yisi.jsonl.zst": {
+   "asset_id": 879399179,
+   "filename": "jiazi-41-yisi.jsonl.zst",
+   "size": 652784302,
+   "sha256": "f8f99e60bb37743ea68cabc1412c3e47527c1e3d08f4700c5eb35defef8ec486"
+  },
+  "jiazi-45-jiyou.jsonl.zst": {
+   "asset_id": 879411376,
+   "filename": "jiazi-45-jiyou.jsonl.zst",
+   "size": 642652639,
+   "sha256": "b60aa5b901ef7f71b8c4f5c15e086f3c7ec9853ad45a9d43776adcb14244bd4c"
+  },
+  "jiazi-44-wushen.jsonl.zst": {
+   "asset_id": 879466917,
+   "filename": "jiazi-44-wushen.jsonl.zst",
+   "size": 621036582,
+   "sha256": "90d4cf6fe7e748d889216e322f20b6911e39796a5a53392887c341d2beedb8db"
+  },
+  "jiazi-46-gengxu.jsonl.zst": {
+   "asset_id": 879553438,
+   "filename": "jiazi-46-gengxu.jsonl.zst",
+   "size": 647368889,
+   "sha256": "37a7e28a42f9810f45f06a68dfce39050556499d9f7bf462a06abaf85c53b8b6"
+  },
+  "jiazi-47-xinhai.jsonl.zst": {
+   "asset_id": 879582293,
+   "filename": "jiazi-47-xinhai.jsonl.zst",
+   "size": 638774103,
+   "sha256": "a5532675ccd40b2d890e1c86f4ffaa8e957e4048c4c5bee98fe2f4256bcaeb0d"
+  },
+  "jiazi-49-guichou.jsonl.zst": {
+   "asset_id": 880830900,
+   "filename": "jiazi-49-guichou.jsonl.zst",
+   "size": 627978770,
+   "sha256": "6228689fa216af9a1f33c23da3052c1284aa611e153a1deb92f60c167c0ab83a"
+  },
+  "jiazi-50-jiayin.jsonl.zst": {
+   "asset_id": 880886624,
+   "filename": "jiazi-50-jiayin.jsonl.zst",
+   "size": 651494568,
+   "sha256": "203034b877de0dc2c018bfc58c65aa8ab164d4218b13450992fec6c409ccd669"
+  },
+  "jiazi-51-yimao.jsonl.zst": {
+   "asset_id": 880940497,
+   "filename": "jiazi-51-yimao.jsonl.zst",
+   "size": 652174822,
+   "sha256": "ac01597a4ed55d9add65a989f688be6bbab2106caf70d915126e8b2cee8aa83f"
+  },
+  "jiazi-48-renzi.jsonl.zst": {
+   "asset_id": 880991901,
+   "filename": "jiazi-48-renzi.jsonl.zst",
+   "size": 646355007,
+   "sha256": "53335da3d422b4ac21ffc68a5ffbd0a28cf9bb4eea66a4a89ddc23a73e248cca"
+  },
+  "jiazi-52-bingchen.jsonl.zst": {
+   "asset_id": 881043282,
+   "filename": "jiazi-52-bingchen.jsonl.zst",
+   "size": 654009753,
+   "sha256": "4c283f3db61d1e368af7414f156adf22b9c92abf9f32bf57b361804164e77717"
+  },
+  "jiazi-53-dingsi.jsonl.zst": {
+   "asset_id": 881074842,
+   "filename": "jiazi-53-dingsi.jsonl.zst",
+   "size": 649253890,
+   "sha256": "ed0ccaacd6cf5b8cf58576334e8884c49d1671d8f0902348121773bf7749687d"
+  },
+  "jiazi-54-wuwu.jsonl.zst": {
+   "asset_id": 881103753,
+   "filename": "jiazi-54-wuwu.jsonl.zst",
+   "size": 621105946,
+   "sha256": "d73c2d911679fc237e7468f94d918e8aa2d4ece611b4c49b7f257a9238fd0b2d"
+  },
+  "jiazi-55-jiwei.jsonl.zst": {
+   "asset_id": 881118615,
+   "filename": "jiazi-55-jiwei.jsonl.zst",
+   "size": 641768110,
+   "sha256": "566bb21a9484f58e015f11e538e3186be38ec481f69c0ea75832d5aec6941cc7"
+  },
+  "jiazi-56-gengshen.jsonl.zst": {
+   "asset_id": 881659961,
+   "filename": "jiazi-56-gengshen.jsonl.zst",
+   "size": 647063226,
+   "sha256": "63e611a2ccc0f9bcd5f2377f09995155c2b8fddec8889b96c8ae0a77fb7fcbf3"
+  },
+  "jiazi-58-renxu.jsonl.zst": {
+   "asset_id": 881671777,
+   "filename": "jiazi-58-renxu.jsonl.zst",
+   "size": 645395558,
+   "sha256": "773624349abc8d209cf01354c38c6fa9a8894b633a466e626bd22601edf456de"
+  },
+  "jiazi-59-guihai.jsonl.zst": {
+   "asset_id": 881678829,
+   "filename": "jiazi-59-guihai.jsonl.zst",
+   "size": 626455595,
+   "sha256": "66cb9d38479a3b7aac0f62cdf54ebb815c9ab0996ef2ec57e448cc779427c2b5"
+  },
+  "jiazi-57-xinyou.jsonl.zst": {
+   "asset_id": 881686146,
+   "filename": "jiazi-57-xinyou.jsonl.zst",
+   "size": 638196861,
+   "sha256": "0742c747fc2853af47c2ae93d2641a86607668f0565466c1afc1c5f7b3d7bd93"
+  },
+  "SHA256SUMS.txt": {
+   "asset_id": 881696990,
+   "filename": "SHA256SUMS.txt",
+   "size": 5981,
+   "sha256": "31193611db0b86d70a5b0e94fbe6d13961d4f283ec0dcf2aa872775f9b9326f1"
+  },
+  "MANIFEST.json": {
+   "asset_id": 881696994,
+   "filename": "MANIFEST.json",
+   "size": 22998,
+   "sha256": "ee6b26647853886431531c3ef3b80e824b1e7cebf3ce298fa34fcd12b6d3e7dd"
+  }
+ }
+}

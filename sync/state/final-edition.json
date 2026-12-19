@@ -501,12 +501,13 @@
    "size_bytes": 626235523,
    "source_sha256": "7e7c165ae057f092501fc2cc1617a27602e16ec476efc3b381d8af9faf13905d",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904579566,
+   "target_sha256": "7e7c165ae057f092501fc2cc1617a27602e16ec476efc3b381d8af9faf13905d",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:34:42Z",
+   "error_reason": "",
+   "target_size": 626235523
   },
   "jiazi-30-jiawu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1009,5 +1010,5 @@
    "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:33:31Z"
+ "updated_at": "2026-12-19T05:35:17Z"
 }

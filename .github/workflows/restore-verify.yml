@@ -1,0 +1,41 @@
+name: restore-verify
+
+# LEVEL3/LEVEL4 独立恢复验证：只读本人 ziwei-dataset 的 Release 资产，绝不访问上游。
+# 与本仓库软件的数据依赖验证直接相关，符合 Actions 使用条款。
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'sample | structure'
+        required: true
+        default: 'sample'
+      asset:
+        description: '附件名，例如 jiazi-00-jiazi.jsonl.zst'
+        required: true
+        default: 'MANIFEST.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-verify
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install deps
+        run: pip install --no-cache-dir requests zstandard
+      - name: Run verification
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SRC_REPO: zengxinyu2413-creator/ziwei-dataset
+          DST_REPO: zengxinyu2413-creator/ziwei-dataset
+          DST_TAG: final-edition-original
+        run: python sync/restore_verify.py "${{ github.event.inputs.mode }}" "${{ github.event.inputs.asset }}"

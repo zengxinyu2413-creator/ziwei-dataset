@@ -12,12 +12,13 @@
    "size_bytes": 12865633,
    "source_sha256": "518f7a660ee88772dabea29cc1bb358389f013b16352bd84acd8ea089c26e8a2",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904547756,
+   "target_sha256": "518f7a660ee88772dabea29cc1bb358389f013b16352bd84acd8ea089c26e8a2",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:23:58Z",
+   "error_reason": "",
+   "target_size": 12865633
   },
   "global-true-solar-time.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1001,5 +1002,5 @@
    "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:23:33Z"
+ "updated_at": "2026-12-19T05:24:00Z"
 }

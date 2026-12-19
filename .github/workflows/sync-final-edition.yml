@@ -1,0 +1,71 @@
+name: sync-final-edition
+
+# 用途：把 Renhuai123/ziwei-doushu 的 final-edition 附件逐片复制到本仓库 Release。
+# 合规性：仅用于「数据依赖的获取 + 完整性校验 + 版本化资源发布」，不使用 Artifacts 长期存数据，
+#         不作为文件搬运服务/网盘/CDN。每个 job 只处理 1 个附件，完成后立即删除临时文件。
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: '单个附件名（留空=按顺序处理 nums 个）'
+        required: false
+        default: ''
+      count:
+        description: '本次最多处理几个附件'
+        required: false
+        default: '1'
+      dry_run:
+        description: '仅校验不复制'
+        required: false
+        default: 'false'
+  schedule:
+    # 每天北京 04:17 = UTC 20:17 前一天
+    - cron: '17 20 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-final-edition
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install --no-cache-dir requests
+
+      - name: Run sync
+        env:
+          SYNC_ROOT: ${{ github.workspace }}/sync
+          SRC_REPO: Renhuai123/ziwei-doushu
+          SRC_TAG: final-edition
+          DST_REPO: zengxinyu2413-creator/ziwei-dataset
+          DST_TAG: final-edition-original
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BATCH_ASSET: ${{ github.event.inputs.batch }}
+          COUNT: ${{ github.event.inputs.count }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: python sync/cloud_sync.py
+
+      - name: Commit checkpoint
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.email "actions@github.com"
+          git config user.name "github-actions[bot]"
+          git add -A sync/state || true
+          git diff --staged --quiet || git commit -m "chore: sync checkpoint [skip ci]"
+          git push || true

@@ -1,0 +1,203 @@
+name: draft-probe
+
+# 诊断草稿 Release 403 的只读探针（4C.1 遗留问题）。
+#
+# 约束（硬性）：
+#   * 只对本人仓库 zengxinyu2413-creator/ziwei-dataset 生效
+#   * 只在 main 分支、仅 workflow_dispatch 手动触发
+#   * 用 GitHub 内置临时 GITHUB_TOKEN；job 单独配 permissions: contents: write
+#     （草稿 Release 的读取需要 write 级 contents，read 级会 403）
+#   * 程序只做 GET 读取，绝不 POST / PATCH / DELETE
+#   * 不执行任何上游代码；不使用第三方 Action（只 actions/checkout@v4 + setup-python@v5）
+#   * 不向重定向域名传 Authorization（requests 时 allow_redirects=False 并手工剥离 header）
+#   * 不打印 Token 和临时签名 URL
+#   * 打印：release_id / tag_name / draft / 附件清单 / 字节数 / digest / state，
+#          以及 GET 失败时脱敏的 HTTP 状态码、X-Accepted-GitHub-Permissions、
+#          X-RateLimit-Remaining、Retry-After、Request-Id
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    # 只用本人仓库 + main + 手动触发
+    if: |
+      github.repository == 'zengxinyu2413-creator/ziwei-dataset'
+      && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install --no-cache-dir requests
+
+      - name: Header hard-guard (no upstream / no third-party action)
+        env:
+          IN_REPO: ${{ github.repository }}
+          IN_REF: ${{ github.ref }}
+          IN_EVENT: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          test "$IN_REPO" = "zengxinyu2413-creator/ziwei-dataset"
+          test "$IN_REF" = "refs/heads/main"
+          test "$IN_EVENT" = "workflow_dispatch"
+          echo "guard ok repo=$IN_REPO ref=$IN_REF event=$IN_EVENT"
+
+      - name: Probe draft release (read-only)
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DST_REPO: zengxinyu2413-creator/ziwei-dataset
+          DST_TAG: final-edition-original
+          RELEASE_ID: '488800568'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, sys, json, requests
+
+          TOKEN = os.environ['TOKEN']
+          REPO = os.environ['DST_REPO']
+          TAG = os.environ['DST_TAG']
+          RID = os.environ.get('RELEASE_ID', '')
+          API = 'https://api.github.com'
+          HDR = {
+              'Authorization': f'Bearer {TOKEN}',
+              'Accept': 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+          }
+
+          def mask(s):
+              """脱敏：token / 签名 URL 一律不落日志"""
+              if s is None:
+                  return s
+              s = str(s)
+              if TOKEN and TOKEN in s:
+                  s = s.replace(TOKEN, '***')
+              if '://' in s:
+                  # 不打印任何带 host 的 URL（临时签名 URL 里含 access_token）
+                  return '[redacted-url]'
+              return s
+
+          def hdrs(r):
+              """只打印脱敏的响应头，不含任何签名。requests 的 headers 大小写不敏感，
+              但为兼容 stub/测试改为逐键小写比对。"""
+              lowered = {str(k).lower(): v for k, v in dict(r.headers or {}).items()}
+              out = {}
+              for k in ('x-accepted-github-permissions', 'x-ratelimit-remaining',
+                        'retry-after', 'x-github-request-id'):
+                  v = lowered.get(k)
+                  out[k] = mask(v) if v else None
+              return out
+
+          def get(path, **kw):
+              """唯一的网络出口：GET，且禁止跟随重定向到别的域名"""
+              kw.setdefault('timeout', 60)
+              return requests.get(f'{API}{path}', headers=HDR, allow_redirects=False, **kw)
+
+          # ---- 1) 取 release 元数据（按 id 直取，列表接口看不到草稿）----
+          r = get(f'/repos/{REPO}/releases/{RID}') if RID else get(f'/repos/{REPO}/releases/tags/{TAG}')
+          print(json.dumps({
+              'step': 'get_release',
+              'release_id': RID or None,
+              'status': r.status_code,
+              'headers': hdrs(r),
+          }, ensure_ascii=False))
+          if r.status_code != 200:
+              print(json.dumps({
+                  'step': 'get_release_failed',
+                  'status': r.status_code,
+                  'accepted_permissions': hdrs(r).get('x-accepted-github-permissions'),
+                  'rate_remaining': hdrs(r).get('x-ratelimit-remaining'),
+                  'retry_after': hdrs(r).get('retry-after'),
+                  'request_id': hdrs(r).get('x-github-request-id'),
+              }, ensure_ascii=False))
+              sys.exit(3)
+
+          rel = r.json()
+          print(json.dumps({
+              'step': 'release_meta',
+              'id': rel.get('id'),
+              'tag_name': rel.get('tag_name'),
+              'name': rel.get('name'),
+              'draft': rel.get('draft'),
+              'prerelease': rel.get('prerelease'),
+              'created_at': rel.get('created_at'),
+              'published_at': rel.get('published_at'),
+              'target_commitish': rel.get('target_commitish'),
+              'asset_count': len(rel.get('assets') or []),
+          }, ensure_ascii=False, indent=1))
+
+          # ---- 2) 附件清单（分页 GET）----
+          assets, page = [], 1
+          while page <= 20:
+              ra = get(f'/repos/{REPO}/releases/{rel["id"]}/assets?per_page=100&page={page}')
+              if ra.status_code != 200:
+                  print(json.dumps({
+                      'step': 'list_assets_failed',
+                      'status': ra.status_code,
+                      'accepted_permissions': hdrs(ra).get('x-accepted-github-permissions'),
+                      'rate_remaining': hdrs(ra).get('x-ratelimit-remaining'),
+                      'retry_after': hdrs(ra).get('retry-after'),
+                      'request_id': hdrs(ra).get('x-github-request-id'),
+                  }, ensure_ascii=False))
+                  sys.exit(3)
+              batch = ra.json()
+              if not batch:
+                  break
+              assets += batch
+              if len(batch) < 100:
+                  break
+              page += 1
+
+          total_bytes = sum(int(a.get('size') or 0) for a in assets)
+          by_state = {}
+          for a in assets:
+              by_state[a.get('state')] = by_state.get(a.get('state'), 0) + 1
+          print(json.dumps({
+              'step': 'assets_summary',
+              'count': len(assets),
+              'total_bytes': total_bytes,
+              'by_state': by_state,
+          }, ensure_ascii=False))
+
+          # 逐项打印：name / size / digest / state / (id)  —— 不打印 browser_download_url
+          print('ASSET\tID\tSIZE\tSTATE\tDIGEST\tNAME')
+          for a in sorted(assets, key=lambda x: x.get('name', '')):
+              print('\t'.join([
+                  'ASSET', str(a.get('id')), str(a.get('size')), str(a.get('state')),
+                  (a.get('digest') or '').replace('sha256:', '')[:16] or '-',
+                  str(a.get('name')),
+              ]))
+
+          # ---- 3) 可选：探测一个 asset 的下载地址（只看状态码，不下载字节）----
+          # 不走 allow_redirects，避免把 Authorization 带到 objects.githubusercontent.com
+          first = next((a for a in assets if a.get('name', '').endswith('.zst')), None)
+          if first:
+              r2 = get(f'/repos/{REPO}/releases/assets/{first["id"]}')
+              print(json.dumps({
+                  'step': 'get_one_asset',
+                  'asset_id': first.get('id'),
+                  'asset_name': first.get('name'),
+                  'status': r2.status_code,
+                  'accepted_permissions': hdrs(r2).get('x-accepted-github-permissions'),
+                  'rate_remaining': hdrs(r2).get('x-ratelimit-remaining'),
+                  'retry_after': hdrs(r2).get('retry-after'),
+                  'request_id': hdrs(r2).get('x-github-request-id'),
+              }, ensure_ascii=False))
+
+          print('PROBE_DONE')
+          PY

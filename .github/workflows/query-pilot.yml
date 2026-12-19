@@ -1,0 +1,170 @@
+name: query-pilot
+
+# B 线 pilot：基于 GitHub Releases 的单盘远程查询 —— 在云端构建派生查询层并实测 Range 行为。
+#
+# 顺序：probe（探测真实 JSONL 结构） → download（分片只落到 runner 临时目录） →
+#       build（独立帧 pack + 索引） → sample（抽样 100 盘走 HTTP Range 客户端） →
+#       基准 JSON 写回 sync/bench/（只提交 JSON，不提交数据）。
+#
+# 硬约束（本 workflow 遵守）：
+#   - 640MB 原始分片只在 runner 临时目录处理；不提交到仓库、不上传 Artifacts、结束即删除。
+#   - 不改 final-edition-original 的任何 .zst 附件（只读下载）。
+#   - 派生层是独立 Release tag（query-pilot-v1），不覆盖原始层；pack 默认不上传。
+#   - 若 Range 不受支持（返回 200），脚本立刻停止，绝不读整个文件。
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset:
+        description: '要处理的原始分片（默认 00 分片）'
+        required: false
+        default: 'jiazi-00-jiazi.jsonl.zst'
+      sample_n:
+        description: '抽样验证盘数'
+        required: false
+        default: '100'
+      probe_records:
+        description: 'probe 读取前几条记录'
+        required: false
+        default: '3'
+      limit:
+        description: 'pilot 构建最多处理多少盘（留空=整片；建议 2000 先跑通）'
+        required: false
+        default: '2000'
+      upload_pack:
+        description: '是否把 pack+索引上传为新 Release 资产（false=只写 bench JSON）'
+        required: false
+        default: 'false'
+      release_tag:
+        description: '派生查询层 Release tag（pilot）'
+        required: false
+        default: 'query-pilot-v1'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: query-pilot
+  cancel-in-progress: false
+
+env:
+  REPO: zengxinyu2413-creator/ziwei-dataset
+  ORIG_TAG: final-edition-original          # 原始层（只读）
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      QUERY_TAG: ${{ github.event.inputs.release_tag }}
+      ASSET: ${{ github.event.inputs.asset }}
+      SAMPLE_N: ${{ github.event.inputs.sample_n }}
+      PROBE_RECORDS: ${{ github.event.inputs.probe_records }}
+      LIMIT: ${{ github.event.inputs.limit }}
+      UPLOAD_PACK: ${{ github.event.inputs.upload_pack }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ZIWEI_QUERY_CACHE: ${{ runner.temp }}/query_cache
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install --no-cache-dir zstandard
+
+      - name: Unit tests (synthetic, no network)
+        run: python3 sync/test_query_chart.py
+
+      - name: Stage 1 — probe schema (streaming, no full download)
+        run: |
+          set -euo pipefail
+          mkdir -p sync/bench
+          python3 sync/fe_schema_probe.py \
+            --repo "$REPO" --tag "$ORIG_TAG" --asset "$ASSET" \
+            --records "$PROBE_RECORDS" --remote --max-bytes 8000000 \
+            --token "$GH_TOKEN" --out "sync/bench/probe_${ASSET}.json"
+
+      - name: Stage 1.5 — fail fast if chart_key unknown
+        run: |
+          set -euo pipefail
+          python3 sync/check_probe_plan.py "sync/bench/probe_${ASSET}.json"
+
+      - name: Stage 2 — download source shard into runner temp (cloud only)
+        run: |
+          set -euo pipefail
+          python3 sync/fetch_release_asset.py --repo "$REPO" --tag "$ORIG_TAG" \
+            --asset "$ASSET" --out-dir "$RUNNER_TEMP"
+
+      - name: Stage 2.5 — source sha256 must match frozen state
+        run: |
+          set -euo pipefail
+          python3 sync/verify_source_sha.py --asset "$ASSET" --dir "$RUNNER_TEMP" \
+            --state sync/state/final-edition.json
+
+      - name: Stage 3 — build pilot pack + index (independent frames)
+        run: |
+          set -euo pipefail
+          python3 sync/build_query_pack.py \
+            --src "$RUNNER_TEMP/$ASSET" \
+            --pack-dir "$RUNNER_TEMP/out" \
+            --pack-name "${ASSET%%.*}.query.v1.pack" \
+            --source-version "$ORIG_TAG" \
+            --source-asset "$ASSET" \
+            --schema-version fe-schema-v1 --index-version qidx-v1 \
+            ${LIMIT:+--limit "$LIMIT"} \
+            --resume > "$RUNNER_TEMP/build_summary.json"
+          cat "$RUNNER_TEMP/build_summary.json"
+
+      - name: Stage 4 — range probe (must be 206, not 200)
+        run: |
+          set -euo pipefail
+          python3 sync/range_probe.py --repo "$REPO" --tag "$ORIG_TAG" --asset "$ASSET" \
+            --out "sync/bench/range_probe_${ASSET}.json"
+
+      - name: Stage 5 — sample charts via HTTP Range client (local pack in runner)
+        run: |
+          set -euo pipefail
+          python3 sync/bench_local_pack.py --asset "$ASSET" \
+            --pack-dir "$RUNNER_TEMP/out" --sample-n "$SAMPLE_N" \
+            --out "sync/bench/bench_${ASSET}.json"
+
+      - name: Stage 6 — (optional) upload pack+index to new release tag
+        if: ${{ github.event.inputs.upload_pack == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 sync/upload_query_pack.py --repo "$REPO" --tag "$QUERY_TAG" \
+            --pack-dir "$RUNNER_TEMP/out"
+
+      - name: Stage 7 — (optional) benchmark range reads from Release itself
+        if: ${{ github.event.inputs.upload_pack == 'true' }}
+        run: |
+          set -euo pipefail
+          python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
+            --asset "$ASSET" --sample-n "$SAMPLE_N" \
+            --out "sync/bench/bench_remote_${ASSET}.json"
+
+      - name: Commit bench JSON (never data)
+        if: always()
+        run: |
+          set -euo pipefail
+          git config user.email "actions@github.com"
+          git config user.name "github-actions[bot]"
+          git add sync/bench
+          if git diff --staged --quiet; then
+            echo "no bench change"
+          else
+            git commit -m "chore: query-pilot bench [skip ci]"
+            for i in 1 2 3; do
+              if git push; then break; fi
+              git fetch origin main && git rebase origin/main || exit 1
+              sleep $((i*3))
+            done
+          fi
+
+      - name: Cleanup temp data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/*.zst "$RUNNER_TEMP/out" "$ZIWEI_QUERY_CACHE"

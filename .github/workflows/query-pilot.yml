@@ -50,6 +50,7 @@ concurrency:
 env:
   REPO: zengxinyu2413-creator/ziwei-dataset
   ORIG_TAG: final-edition-original          # 原始层（只读）
+  ORIG_RELEASE_ID: '488800568'              # 原始草稿 Release（只读，按 ID 访问）
   PYTHONUNBUFFERED: '1'
 
 jobs:
@@ -64,10 +65,17 @@ jobs:
       LIMIT: ${{ github.event.inputs.limit }}
       UPLOAD_PACK: ${{ github.event.inputs.upload_pack }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      ZIWEI_QUERY_CACHE: /tmp/ziwei_query_cache
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Initialize query cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache_dir="$RUNNER_TEMP/query_cache"
+          mkdir -p "$cache_dir"
+          printf 'ZIWEI_QUERY_CACHE=%s\n' "$cache_dir" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
         with:
@@ -85,6 +93,7 @@ jobs:
           mkdir -p sync/bench
           python3 sync/fe_schema_probe.py \
             --repo "$REPO" --tag "$ORIG_TAG" --asset "$ASSET" \
+            --release-id "${ORIG_RELEASE_ID:-488800568}" \
             --records "$PROBE_RECORDS" --remote --max-bytes 8000000 \
             --token "$GH_TOKEN" --out "sync/bench/probe_${ASSET}.json"
 
@@ -97,6 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 sync/fetch_release_asset.py --repo "$REPO" --tag "$ORIG_TAG" \
+            --release-id "${ORIG_RELEASE_ID:-488800568}" \
             --asset "$ASSET" --out-dir "$RUNNER_TEMP"
 
       - name: Stage 2.5 — source sha256 must match frozen state
@@ -136,8 +146,10 @@ jobs:
         if: ${{ github.event.inputs.upload_pack == 'true' }}
         run: |
           set -euo pipefail
+          extra=""
+          if [ -n "${QUERY_RELEASE_ID:-}" ]; then extra="--release-id $QUERY_RELEASE_ID"; fi
           python3 sync/upload_query_pack.py --repo "$REPO" --tag "$QUERY_TAG" \
-            --pack-dir "$RUNNER_TEMP/out"
+            $extra --pack-dir "$RUNNER_TEMP/out"
 
       - name: Stage 7 — (optional) benchmark range reads from Release itself
         if: ${{ github.event.inputs.upload_pack == 'true' }}
@@ -146,28 +158,50 @@ jobs:
           SRC="$RUNNER_TEMP/$ASSET"
           extra=""
           if [ -f "$SRC" ]; then extra="--source-chunk $SRC --source-asset $(basename "$ASSET")"; fi
+          rid=""
+          if [ -n "${QUERY_RELEASE_ID:-}" ]; then rid="--release-id $QUERY_RELEASE_ID"; fi
           python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
-            --asset "$ASSET" --sample-n "$SAMPLE_N" --require-206 $extra \
+            --asset "$ASSET" --sample-n "$SAMPLE_N" --require-206 $rid $extra \
             --out "sync/bench/bench_remote_${ASSET}.json"
 
-      - name: Commit bench JSON (never data)
+      - name: Step summary (sanitized, no keys / urls / body)
         if: always()
+        shell: bash
         run: |
-          set -euo pipefail
-          git config user.email "actions@github.com"
-          git config user.name "github-actions[bot]"
-          git add sync/bench
-          if git diff --staged --quiet; then
-            echo "no bench change"
-          else
-            git commit -m "chore: query-pilot bench [skip ci]"
-            for i in 1 2 3; do
-              if git push; then break; fi
-              git fetch origin main && git rebase origin/main || exit 1
-              sleep $((i*3))
-            done
+          set -uo pipefail
+          f="sync/bench/bench_remote_${ASSET}.json"
+          if [ ! -f "$f" ]; then
+            echo "### query-pilot: no bench json" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PYEOF'
+          import json, sys
+          d = json.load(open(sys.argv[1], encoding='utf-8'))
+          keys = [k for k in ('http_206','http_200','read_ok','orig_match','errors',
+                              'n_keys','n_first','n_repeat','bytes_p50','bytes_p95',
+                              'latency_ms_p50','latency_ms_p95','index_bytes',
+                              'packs_total_bytes','status')]
+          print('### query-pilot bench (sanitized)')
+          print('```')
+          for k in keys:
+              if k in d:
+                  v = d[k]
+                  if isinstance(v, (int, float, str, bool)) or v is None:
+                      print(f'{k}: {v}')
+                  elif isinstance(v, dict):
+                      print(f'{k}: keys={len(v)}')
+          print('```')
+          PYEOF
           fi
 
       - name: Cleanup temp data
         if: always()
-        run: rm -rf "$RUNNER_TEMP"/*.zst "$RUNNER_TEMP/out" "$ZIWEI_QUERY_CACHE"
+        shell: bash
+        run: |
+          set -uo pipefail
+          # 只清理本任务在 RUNNER_TEMP 下创建的已知目录；初始化失败时不动任何路径
+          [ -n "${RUNNER_TEMP:-}" ] || exit 0
+          find "$RUNNER_TEMP" -maxdepth 1 -name '*.zst' -user "$(id -u)" -delete 2>/dev/null || true
+          for d in "$RUNNER_TEMP/out" "$RUNNER_TEMP/query_cache"; do
+            [ -d "$d" ] && rm -rf -- "$d" || true
+          done

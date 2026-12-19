@@ -52,7 +52,7 @@ def _load_source_record_sha(chunk_path, want_keys):
     return out
 
 
-def _asset_url(repo, tag, name):
+def _gh_json(url):
     import urllib.request
     h = {'Accept': 'application/vnd.github+json',
          'X-GitHub-Api-Version': '2022-11-28',
@@ -60,35 +60,33 @@ def _asset_url(repo, tag, name):
     tok = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
     if tok:
         h['Authorization'] = 'Bearer ' + tok
-    # 注意：/releases/tags/{tag} 对 draft Release 不返回（GitHub 已知行为，
-    # 即使该 token 有 contents:write 也拿不到）。因此先走 tags 端点，
-    # 失败则遍历 /releases 列表（含草稿，需要 write 权限）。
-    def _scan(rel):
-        for a in rel.get('assets', []) or []:
-            if a['name'] == name:
-                return a['browser_download_url']
-        return None
+    return json.load(urllib.request.urlopen(
+        urllib.request.Request(url, headers=h), timeout=60))
 
-    api = f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
+
+def _release(repo, tag, release_id=None):
+    """草稿 Release 按 id 直取；否则先 tags 再扫描列表。"""
+    if release_id:
+        return _gh_json(f'https://api.github.com/repos/{repo}/releases/{release_id}')
     try:
-        rel = json.load(urllib.request.urlopen(
-            urllib.request.Request(api, headers=h), timeout=60))
-        u = _scan(rel)
-        if u:
-            return u
+        return _gh_json(f'https://api.github.com/repos/{repo}/releases/tags/{tag}')
     except Exception:
         pass
-    api2 = f'https://api.github.com/repos/{repo}/releases?per_page=100'
-    try:
-        rels = json.load(urllib.request.urlopen(
-            urllib.request.Request(api2, headers=h), timeout=60))
-        for rel in rels or []:
-            if rel.get('tag_name') == tag:
-                u = _scan(rel)
-                if u:
-                    return u
-    except Exception:
-        pass
+    for rel in _gh_json(f'https://api.github.com/repos/{repo}/releases?per_page=100') or []:
+        if rel.get('tag_name') == tag:
+            return rel
+    return None
+
+
+def _asset_url(repo, tag, name, release_id=None):
+    """返回 (asset_api_url, asset_id, size)。草稿资产必须用 asset API URL
+    + Accept: application/octet-stream + Authorization 访问。"""
+    rel = _release(repo, tag, release_id)
+    if not rel:
+        return None
+    for a in rel.get('assets', []) or []:
+        if a.get('name') == name:
+            return a.get('url'), a.get('id'), a.get('size')
     return None
 
 
@@ -96,6 +94,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', required=True)
     ap.add_argument('--tag', required=True)
+    ap.add_argument('--release-id', type=int, default=None)
     ap.add_argument('--asset', required=True)
     ap.add_argument('--sample-n', type=int, default=100)
     ap.add_argument('--seed', type=int, default=0, help='抽样随机种子（0=用固定默认种子，保证可复现）')
@@ -108,10 +107,11 @@ def main(argv=None):
     stem = args.asset.split('.')[0]
     idx_name = f'query_index_{stem}.jsonl'
     pack_name = f'{stem}.query.v1.pack'
-    idx_url = _asset_url(args.repo, args.tag, idx_name)
-    if not idx_url:
+    idx_meta = _asset_url(args.repo, args.tag, idx_name, release_id=args.release_id)
+    if not idx_meta:
         print('INDEX_NOT_PUBLISHED:', idx_name, 'in', args.tag)
         return 12
+    idx_url = idx_meta[0]
     store = qc.IndexStore(cache_dir=os.path.join(os.environ.get('RUNNER_TEMP', '/tmp'), 'bench_cache'))
     entries = store.load(idx_url)
     all_keys = list(entries)
@@ -123,10 +123,10 @@ def main(argv=None):
     keys = sorted(random.Random(seed).sample(all_keys, n))
 
     def resolver(n):
-        u = _asset_url(args.repo, args.tag, n)
-        if not u:
+        m = _asset_url(args.repo, args.tag, n, release_id=args.release_id)
+        if not m:
             raise qc.QueryNotReady(f'pack not published: {n}')
-        return u
+        return m[0]
 
     # 源分片原文比对：逐 key 计算源记录 sha256，与 range 读到的 record 比对
     src_sha = {}

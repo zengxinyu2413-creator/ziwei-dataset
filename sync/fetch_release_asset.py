@@ -8,21 +8,72 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 
 
-def resolve_asset_url(repo, tag, asset_name):
-    api = f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
-    h = {'Accept': 'application/vnd.github+json',
+class _NoAuthCrossHost(urllib.request.HTTPRedirectHandler):
+    """跨主机重定向时剥掉 Authorization，避免令牌泄露给 CDN。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        if urllib.parse.urlparse(req.full_url).netloc != urllib.parse.urlparse(newurl).netloc:
+            for k in list(new.headers):
+                if k.lower() == 'authorization':
+                    del new.headers[k]
+            new.unredirected_hdrs.pop('Authorization', None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_NoAuthCrossHost())
+
+
+def _tok():
+    return os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
+
+
+def _api_get(url, accept='application/vnd.github+json'):
+    h = {'Accept': accept,
          'X-GitHub-Api-Version': '2022-11-28',
          'User-Agent': 'ziwei-query-pilot/1.0'}
-    tok = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
-    if tok:
-        h['Authorization'] = 'Bearer ' + tok
-    rel = json.load(urllib.request.urlopen(urllib.request.Request(api, headers=h), timeout=60))
+    t = _tok()
+    if t:
+        h['Authorization'] = 'Bearer ' + t
+    return json.load(_OPENER.open(urllib.request.Request(url, headers=h), timeout=60))
+
+
+def _find_release(repo, tag, release_id=None):
+    """草稿 Release 对 /releases/tags 与列表可能不可见 → 优先按 release_id 直取。"""
+    if release_id:
+        return _api_get(f'https://api.github.com/repos/{repo}/releases/{release_id}')
+    try:
+        return _api_get(f'https://api.github.com/repos/{repo}/releases/tags/{tag}')
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    page = 1
+    while page <= 10:
+        batch = _api_get(f'https://api.github.com/repos/{repo}/releases?per_page=100&page={page}')
+        for x in batch:
+            if x.get('tag_name') == tag:
+                return x
+        if len(batch) < 100:
+            break
+        page += 1
+    raise SystemExit(f'release not found: tag={tag!r} release_id={release_id}')
+
+
+def resolve_asset_url(repo, tag, asset_name, release_id=None):
+    """返回 (api_asset_url, size, asset_id)。草稿资产必须带
+    Accept: application/octet-stream 且带 Authorization 访问 asset API URL。"""
+    rel = _find_release(repo, tag, release_id=release_id)
     for a in rel.get('assets', []):
-        if a['name'] == asset_name:
-            return a['browser_download_url'], a.get('size')
+        if a.get('name') == asset_name:
+            return (a.get('url') or a.get('browser_download_url'),
+                    a.get('size'), a.get('id'))
     raise SystemExit(f'asset not found: {asset_name}')
 
 
@@ -30,6 +81,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('--repo', required=True)
     ap.add_argument('--tag', required=True)
+    ap.add_argument('--release-id', type=int, default=None)
     ap.add_argument('--asset', required=True)
     ap.add_argument('--out-dir', required=True)
     ap.add_argument('--force', action='store_true')
@@ -44,12 +96,16 @@ def main(argv=None):
     if os.path.exists(out) and not args.force:
         print('already exists:', out)
         return 0
-    url, size = resolve_asset_url(args.repo, args.tag, args.asset)
-    print('downloading', url, '->', out, 'size', size, flush=True)
-    tok = os.environ.get('GH_TOKEN') or ''
-    req = urllib.request.Request(url, headers={'User-Agent': 'ziwei-query-pilot/1.0'})
-    # 关键：不把 Authorization 传给 CDN 下载域名（browser_download_url 会 302）
-    with urllib.request.urlopen(req, timeout=3600) as r, open(out + '.part', 'wb') as f:
+    url, size, aid = resolve_asset_url(args.repo, args.tag, args.asset,
+                                      release_id=args.release_id)
+    print('download asset_id=%s size=%s -> %s' % (aid, size, out), flush=True)
+    h = {'Accept': 'application/octet-stream',
+         'User-Agent': 'ziwei-query-pilot/1.0'}
+    t = _tok()
+    if t:
+        h['Authorization'] = 'Bearer ' + t
+    req = urllib.request.Request(url, headers=h)
+    with _OPENER.open(req, timeout=3600) as r, open(out + '.part', 'wb') as f:
         while True:
             b = r.read(1 << 20)
             if not b:

@@ -134,7 +134,9 @@ def http_range_get(url, start, end, headers=None, timeout=DEFAULT_TIMEOUT,
     """
     if end < start:
         raise QueryError(f'invalid range: {start}-{end}')
-    h = {'Range': f'bytes={start}-{end}', 'User-Agent': 'ziwei-query-chart/1.0'}
+    h = {'Range': f'bytes={start}-{end}',
+         'Accept': 'application/octet-stream',
+         'User-Agent': 'ziwei-query-chart/1.0'}
     if headers:
         h.update(headers)
 
@@ -288,7 +290,9 @@ class IndexStore:
         if tok and 'api.github.com' in url:
             h['Authorization'] = 'Bearer ' + tok
         opener = urllib.request.build_opener(_NoRedirectAuth())
-        req = urllib.request.Request(url, headers={**h, 'User-Agent': 'ziwei-query-chart/1.0'})
+        req = urllib.request.Request(url, headers={**h,
+            'Accept': 'application/octet-stream',
+            'User-Agent': 'ziwei-query-chart/1.0'})
         try:
             resp = opener.open(req, timeout=DEFAULT_TIMEOUT)
         except urllib.error.HTTPError as e:

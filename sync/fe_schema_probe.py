@@ -70,21 +70,79 @@ def _gh_headers(accept='application/octet-stream', auth=None):
     return h
 
 
-def resolve_asset_url(repo, tag, asset_name, token=None):
-    """用 GitHub API 找 asset 的 browser_download_url。不下载文件。"""
-    api = f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
-    auth = f'Bearer {token}' if token else None
-    req = urllib.request.Request(
-        api, headers={'Accept': 'application/vnd.github+json',
-                      'X-GitHub-Api-Version': '2022-11-28',
-                      'User-Agent': 'ziwei-fe-schema-probe/1.0',
-                      **({'Authorization': auth} if auth else {})})
+class _NoAuthCrossHostRedirect(urllib.request.HTTPRedirectHandler):
+    """跟随重定向，但跨主机时剥掉 Authorization（避免令牌泄露给
+    objects.githubusercontent.com 等第三方域名）。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is None:
+            return None
+        old_host = urllib.parse.urlparse(req.full_url).netloc
+        new_host = urllib.parse.urlparse(newurl).netloc
+        if old_host != new_host:
+            for k in list(new.headers):
+                if k.lower() == 'authorization':
+                    del new.headers[k]
+            new.unredirected_hdrs.pop('Authorization', None)
+        return new
+
+
+_OPENER = urllib.request.build_opener(_NoAuthCrossHostRedirect())
+
+
+def _gh_get_json(url, token=None):
+    h = {'Accept': 'application/vnd.github+json',
+         'X-GitHub-Api-Version': '2022-11-28',
+         'User-Agent': 'ziwei-fe-schema-probe/1.0'}
+    if token:
+        h['Authorization'] = f'Bearer {token}'
+    req = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(req, timeout=60) as r:
-        rel = json.load(r)
+        return json.load(r)
+
+
+def _find_release(repo, tag, token=None, release_id=None):
+    """草稿 Release 对无权限/列表接口不可见 → 优先按 release_id 直取。
+    返回 (release_json, matched_by)。"""
+    if release_id:
+        rel = _gh_get_json(
+            f'https://api.github.com/repos/{repo}/releases/{release_id}', token)
+        if tag and rel.get('tag_name') != tag:
+            raise SystemExit(
+                f'release_id={release_id} tag mismatch: got {rel.get("tag_name")!r}, want {tag!r}')
+        return rel, 'release_id'
+    try:
+        return _gh_get_json(
+            f'https://api.github.com/repos/{repo}/releases/tags/{tag}', token), 'tag'
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    page = 1
+    while page <= 10:
+        batch = _gh_get_json(
+            f'https://api.github.com/repos/{repo}/releases?per_page=100&page={page}', token)
+        for x in batch:
+            if x.get('tag_name') == tag:
+                return x, 'list'
+        if len(batch) < 100:
+            break
+        page += 1
+    raise SystemExit(f'release not found: tag={tag!r} release_id={release_id}')
+
+
+def resolve_asset_url(repo, tag, asset_name, token=None, release_id=None):
+    """按 release(优先 ID)+asset 名解析下载地址。
+    草稿 Release 的资产 API url 为
+    /repos/{repo}/releases/assets/{asset_id}，需 Accept: application/octet-stream。
+    返回 (download_url, size, asset_id)。"""
+    rel, _how = _find_release(repo, tag, token=token, release_id=release_id)
     for a in rel.get('assets', []):
-        if a['name'] == asset_name:
-            return a['browser_download_url'], a.get('size')
-    raise SystemExit(f'asset not found in release: {asset_name} (tag={tag})')
+        if a.get('name') == asset_name:
+            url = a.get('url') or a.get('browser_download_url')
+            return url, a.get('size'), a.get('id')
+    raise SystemExit(
+        f'asset not found: {asset_name} (tag={tag} release_id={release_id})')
 
 
 def open_remote_prefix_stream(url, token=None, max_bytes=8_000_000, timeout=60):
@@ -100,13 +158,13 @@ def open_remote_prefix_stream(url, token=None, max_bytes=8_000_000, timeout=60):
     h['Range'] = f'bytes=0-{max_bytes - 1}'
     req = urllib.request.Request(url, headers=h)
     try:
-        resp = urllib.request.urlopen(req, timeout=timeout)
+        resp = _OPENER.open(req, timeout=timeout)
     except urllib.error.HTTPError as e:
         # 某些 CDN 对 Range 边界越界会回 416；退化为不带 Range 的流式 GET
         if e.code == 416 and 'Range' in h:
             h.pop('Range', None)
             req = urllib.request.Request(url, headers=h)
-            resp = urllib.request.urlopen(req, timeout=timeout)
+            resp = _OPENER.open(req, timeout=timeout)
         else:
             raise
     meta = {
@@ -370,6 +428,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='fe_schema_probe: 流式探测分片前 N 条记录结构')
     ap.add_argument('--repo', default=DEFAULT_REPO, help='GitHub repo owner/name')
     ap.add_argument('--tag', default=DEFAULT_TAG, help='Release tag')
+    ap.add_argument('--release-id', type=int, default=None,
+                    help='草稿 Release 的 ID（草稿必须按 ID 访问）')
     ap.add_argument('--asset', default='jiazi-00-jiazi.jsonl.zst', help='分片附件名')
     ap.add_argument('--records', type=int, default=3, help='探测记录数（默认 3）')
     ap.add_argument('--remote', action='store_true', help='从 Release 流式读取（不落盘整片）')
@@ -395,7 +455,8 @@ def main(argv=None):
         else:
             if not args.remote:
                 raise SystemExit('必须指定 --remote 或 --local（不会自动下载整片）')
-            url, size = resolve_asset_url(args.repo, args.tag, args.asset, token=args.token)
+            url, size, _aid = resolve_asset_url(args.repo, args.tag, args.asset,
+                                                token=args.token, release_id=args.release_id)
             resp, meta = open_remote_prefix_stream(url, token=args.token, max_bytes=args.max_bytes)
             transport = {'mode': 'remote', 'asset_url': url, 'asset_size': size, **meta}
             lines = iter_prefix_lines(iter_remote_prefix(resp, args.max_bytes), want_lines=args.records)

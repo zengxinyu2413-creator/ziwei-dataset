@@ -60,12 +60,25 @@ jobs:
         run: python sync/cloud_sync.py
 
       - name: Commit checkpoint
-        if: always()
+        if: always() && github.event.inputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           git config user.email "actions@github.com"
           git config user.name "github-actions[bot]"
-          git add -A sync/state || true
-          git diff --staged --quiet || git commit -m "chore: sync checkpoint [skip ci]"
-          git push || true
+          git add -A sync/state
+          if git diff --staged --quiet; then
+            echo "no state change to commit"
+          else
+            git commit -m "chore: sync checkpoint [skip ci]"
+            # A3: 禁止 || true —— 提交/推送失败必须让任务非零退出
+            for i in 1 2 3; do
+              if git push; then break; fi
+              echo "push failed, attempt $i, re-fetching remote state"
+              git fetch origin main
+              git rebase origin/main || { echo "CHECKPOINT_PUSH_FAILED"; exit 1; }
+              sleep $((i*3))
+            done
+            git push --porcelain | head -5
+          fi

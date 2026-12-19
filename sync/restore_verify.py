@@ -388,9 +388,19 @@ def chart_segments(rec, probe):
             continue
         items, _ = _seq_items(rec.get(kk))
         for _, it in items:
-            body, _ = _unwrap_step(it)
+            body, meta = _unwrap_step(it)
             if body is not None:
                 n += count_dims(_topics_of(body))
+            else:
+                # 未达 13 主题的段仍要计数（否则缺段会被算成「整段不存在」而不入账）
+                c_obj = None
+                if isinstance(it, dict):
+                    if isinstance(it.get('raw'), dict):
+                        c_obj = it['raw'].get('c')
+                    if c_obj is None:
+                        c_obj = it.get('c')
+                if isinstance(c_obj, dict):
+                    n += count_dims(_topics_of(c_obj))
     return n
 
 

@@ -110,8 +110,10 @@ def synth_chart(idx, wrapper=False, mutate=None):
 
 
 def mutate_missing_segment(rec):
-    """少一段：liunian[57].c.palace 缺键（该年只剩 12 主题）"""
-    rec['liunian'][57]['c'].pop('palace', None)
+    """少一段：liunian[57].c.career 缺键（该年只剩 12 个真实主题）。
+    注意：'palace' 属于 META_KEYS（宫位名），删它不算缺段——
+    旧测试删的是 palace，所以缺段检测看起来失效，实为测试本身写错。"""
+    rec['liunian'][57]['c'].pop('career', None)
 
 
 def mutate_empty_body(rec):

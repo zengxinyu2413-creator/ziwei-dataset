@@ -50,6 +50,7 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DST_REPO: zengxinyu2413-creator/ziwei-dataset
           DST_TAG: final-edition-original
+          RELEASE_ID: '488800568'
           MODE: ${{ github.event.inputs.mode }}
           ASSETS: ${{ github.event.inputs.assets }}
         run: |

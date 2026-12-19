@@ -42,7 +42,22 @@ def die(msg, rc=RC_FAIL):
     sys.exit(rc)
 
 
+RELEASE_ID = os.environ.get('RELEASE_ID', '488800568')
+
+
 def dst_release():
+    # 草稿 Release 对 GITHUB_TOKEN（contents:read）不可见（列表接口只返回非草稿）。
+    # 9: 最小必要权限方案 —— 不走列表，直接按 release_id 取（草稿对同仓库 GITHUB_TOKEN
+    #    可读；若仍不可读则由 workflow 显式失败，不会伪装成功）。
+    rid = RELEASE_ID or os.environ.get('RELEASE_ID', '')
+    if rid:
+        r = requests.get(f'{API}/repos/{DST_REPO}/releases/{rid}',
+                         headers=HDR, timeout=60)
+        if r.status_code == 200:
+            j = r.json()
+            if j.get('tag_name') == DST_TAG:
+                return j
+        print(f'[WARN] release_id={rid} lookup status={r.status_code}, fallback to list')
     page = 1
     while page < 10:
         r = requests.get(f'{API}/repos/{DST_REPO}/releases?per_page=100&page={page}',
@@ -366,6 +381,7 @@ def main():
 
     rel = dst_release()
     assets = dst_assets(rel['id'])
+    print(f'[INFO] release id={rel["id"]} assets={len(assets)}')
     idx = {a['name']: a for a in assets}
     if name not in idx:
         print(f'[MISSING] {name} not present in {DST_REPO}:{DST_TAG}')

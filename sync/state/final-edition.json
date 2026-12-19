@@ -469,12 +469,13 @@
    "size_bytes": 620652758,
    "source_sha256": "50815ba7928a14530378a1b88158996efc17dfac4c11c49de100c5e325886e4f",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904558602,
+   "target_sha256": "50815ba7928a14530378a1b88158996efc17dfac4c11c49de100c5e325886e4f",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:27:37Z",
+   "error_reason": "",
+   "target_size": 620652758
   },
   "jiazi-28-renchen.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -1004,5 +1005,5 @@
    "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:26:09Z"
+ "updated_at": "2026-12-19T05:28:13Z"
 }

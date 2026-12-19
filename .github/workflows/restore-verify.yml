@@ -15,7 +15,7 @@ on:
         default: 'MANIFEST.json'
 
 permissions:
-  contents: read
+  contents: write   # 需读取 draft Release（实测 contents:read 返回 403）
 
 concurrency:
   group: restore-verify

@@ -69,7 +69,7 @@ jobs:
           python3 - <<'PY'
           import os, sys, json, requests
 
-          TOKEN = os.environ['TOKEN']
+          TOKEN = os.environ.get('TOKEN') or os.environ.get('GITHUB_TOKEN') or ''
           REPO = os.environ['DST_REPO']
           TAG = os.environ['DST_TAG']
           RID = os.environ.get('RELEASE_ID', '')

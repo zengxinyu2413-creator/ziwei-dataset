@@ -991,13 +991,14 @@
    "size_bytes": 22998,
    "source_sha256": "ee6b26647853886431531c3ef3b80e824b1e7cebf3ce298fa34fcd12b6d3e7dd",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904545368,
+   "target_sha256": "ee6b26647853886431531c3ef3b80e824b1e7cebf3ce298fa34fcd12b6d3e7dd",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:23:06Z",
+   "error_reason": "",
+   "target_size": 22998
   }
  },
- "updated_at": "2026-12-19T05:22:43Z"
+ "updated_at": "2026-12-19T05:23:07Z"
 }

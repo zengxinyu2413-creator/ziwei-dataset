@@ -58,12 +58,13 @@
    "size_bytes": 14408,
    "source_sha256": "634e6a187fe0a67f1256bc47c8a39ab5d35039465fbcaf77bb3e17142a80488c",
    "target_release": "final-edition-original",
-   "target_asset_id": null,
-   "target_sha256": null,
-   "transfer_status": "PENDING",
-   "verification_status": "PENDING",
-   "last_attempt": null,
-   "error_reason": ""
+   "target_asset_id": 904543968,
+   "target_sha256": "634e6a187fe0a67f1256bc47c8a39ab5d35039465fbcaf77bb3e17142a80488c",
+   "transfer_status": "TRANSFERRED",
+   "verification_status": "HASH_VERIFIED",
+   "last_attempt": "2026-12-19T05:22:42Z",
+   "error_reason": "",
+   "target_size": 14408
   },
   "jiazi-06-gengwu.jsonl.zst": {
    "source_repo": "Renhuai123/ziwei-doushu",
@@ -998,5 +999,5 @@
    "error_reason": ""
   }
  },
- "updated_at": "2026-12-19T05:22:17Z"
+ "updated_at": "2026-12-19T05:22:43Z"
 }

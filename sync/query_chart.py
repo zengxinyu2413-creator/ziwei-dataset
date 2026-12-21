@@ -111,10 +111,10 @@ class _NoRedirectAuth(urllib.request.HTTPRedirectHandler):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
         if new is None:
             return None
-        # 跨域名：剔除 Authorization（不把 token 交给 CDN 域名）
-        old_host = urllib.parse.urlparse(req.full_url).netloc
-        new_host = urllib.parse.urlparse(newurl).netloc
-        if old_host != new_host:
+        # 跨域名/跨端口：剔除 Authorization（不把 token 交给 CDN 域名）
+        old = urllib.parse.urlparse(req.full_url)
+        newu = urllib.parse.urlparse(newurl)
+        if (old.hostname, old.port) != (newu.hostname, newu.port):
             for h in ('Authorization',):
                 try:
                     new.remove_header(h)
@@ -455,7 +455,11 @@ def query_chart(chart_key, index_url, url_resolver, *,
         schema_version_expected=schema_version_expected,
         timeout=timeout, auth_headers=auth_headers)
     metrics['index_load_sec'] = round(t_load, 6)
-    return {'record': rec, 'metrics': metrics, 'index_entry': entry}
+    # 字节级证据：解压后原始 payload 的 sha256（未重新序列化）
+    metrics['raw_record_sha256'] = sha256_bytes(raw)
+    metrics['raw_record_length'] = len(raw)
+    return {'record': rec, 'metrics': metrics, 'index_entry': entry,
+            'raw_bytes': raw}
 
 
 # ---- CLI -------------------------------------------------------------------

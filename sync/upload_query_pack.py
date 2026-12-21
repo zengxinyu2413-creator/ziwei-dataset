@@ -16,7 +16,10 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.parse
+import urllib.request
 
 ORIGINAL_TAGS = {'final-edition-original'}
 ORIGINAL_RELEASE_IDS = {488800568}
@@ -96,22 +99,74 @@ def _ensure_draft(repo, tag, title):
     return json.loads(r.stdout)
 
 
-def _upload_one(repo, rel_id, path):
+def _upload_one(repo, rel_id, path, upload_url=None):
+    """用 GitHub 返回的 upload_url 提交二进制。
+
+    upload_url 形如 https://uploads.github.com/repos/OWNER/REPO/releases/ID/assets{?name,label}
+    —— 必须去掉 {?name,label} 模板后缀，并在受信任的 HTTPS 上传域名上提交。
+    不拼接相对 REST 路径（旧实现 repos/... 走错域，草稿上传会失败）。
+    """
     name = os.path.basename(path)
     size = os.path.getsize(path)
     sha = _sha256(path)
-    r = _gh('gh', 'api', '--method', 'POST',
-            f'repos/{repo}/releases/{rel_id}/assets?name={name}',
-            '-H', 'Content-Type: application/octet-stream',
-            '--input', path)
-    if r.returncode != 0:
-        raise SystemExit(f'UPLOAD_FAIL {name}: {r.stderr.strip()[:300]}')
-    return json.loads(r.stdout)
+    if upload_url:
+        url = upload_url.split('{', 1)[0]
+    else:
+        url = f'https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets'
+    sp = urllib.parse.urlsplit(url)
+    if sp.scheme != 'https':
+        raise SystemExit(f'REFUSE: upload url must be https, got {sp.scheme!r}')
+    if sp.hostname != 'uploads.github.com':
+        raise SystemExit(f'REFUSE: untrusted upload host {sp.hostname!r}')
+    url = url + '?name=' + urllib.parse.quote(name, safe='')
+    hdr = {'Content-Type': 'application/octet-stream',
+           'Content-Length': str(size),
+           'Accept': 'application/vnd.github+json',
+           'X-GitHub-Api-Version': '2022-11-28',
+           'User-Agent': 'ziwei-query-pilot/1.0'}
+    tok = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+    if not tok:
+        raise SystemExit('UPLOAD_FAIL: no GitHub token in env')
+    hdr['Authorization'] = 'Bearer ' + tok
+    with open(path, 'rb') as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != sha:
+        raise SystemExit(f'UPLOAD_FAIL: file changed during read: {name}')
+    req = urllib.request.Request(url, data=data, headers=hdr, method='POST')
+    try:
+        with urllib.request.urlopen(req, timeout=1800) as resp:
+            body = resp.read().decode('utf-8')
+    except Exception as e:
+        raise SystemExit(f'UPLOAD_FAIL {name}: {type(e).__name__}')
+    try:
+        return json.loads(body)
+    except Exception:
+        raise SystemExit(f'UPLOAD_FAIL {name}: non-JSON response')
 
 
 def _assets_of(repo, rel_id):
     rel = _api_get_json(repo, f'releases/{rel_id}')
     return {a.get('name'): a for a in rel.get('assets', [])}
+
+
+def _verify_draft_identity(repo, rel_id, tag):
+    """按 ID 核实 owner/repo/tag/draft/非原始 ID —— 禁止先创建再校验。"""
+    rel = _api_get_json(repo, f'releases/{rel_id}')
+    if int(rel.get('id', -1)) != int(rel_id):
+        raise SystemExit(f'REFUSE: release id mismatch {rel.get("id")} != {rel_id}')
+    if int(rel_id) in ORIGINAL_RELEASE_IDS:
+        raise SystemExit(f'REFUSE: original draft release {rel_id}')
+    if rel.get('tag_name') != tag:
+        raise SystemExit(f'REFUSE: release tag mismatch {rel.get("tag_name")!r} != {tag!r}')
+    if not rel.get('draft'):
+        raise SystemExit('REFUSE: target release is not draft')
+    if rel.get('tag_name') in ORIGINAL_TAGS:
+        raise SystemExit(f'REFUSE: original tag {rel.get("tag_name")!r}')
+    # owner/repo 必须与 --repo 一致
+    sp = urllib.parse.urlsplit(rel.get('url', ''))
+    if sp.netloc != 'api.github.com':
+        raise SystemExit('REFUSE: unexpected release API host')
+    return rel
 
 
 def main(argv=None):
@@ -145,8 +200,12 @@ def main(argv=None):
 
     rel = _ensure_draft(args.repo, args.tag, args.title)
     rel_id = rel.get('id')
+    if not isinstance(rel_id, int) or rel_id <= 0:
+        raise SystemExit(f'REFUSE: release_id must be positive int, got {rel_id!r}')
     if args.release_id and int(args.release_id) != int(rel_id):
         raise SystemExit(f'REFUSE: release_id mismatch ({args.release_id} != {rel_id})')
+    rel = _verify_draft_identity(args.repo, rel_id, args.tag)
+    upload_url = rel.get('upload_url') or ''
 
     existing = _assets_of(args.repo, rel_id)
     uploaded, reused, conflicts = [], [], []
@@ -164,7 +223,8 @@ def main(argv=None):
                               'existing_digest': cur_digest,
                               'local_size': meta['size'], 'local_sha256': meta['sha256']})
             continue
-        res = _upload_one(args.repo, rel_id, os.path.join(args.pack_dir, name))
+        res = _upload_one(args.repo, rel_id, os.path.join(args.pack_dir, name),
+                          upload_url=upload_url)
         uploaded.append(name)
         if (res.get('size') != meta['size']):
             raise SystemExit(f'VERIFY_FAIL size mismatch for {name}: '
@@ -189,6 +249,14 @@ def main(argv=None):
     print(json.dumps({'status': 'DRAFT_OK', 'tag': args.tag, 'release_id': rel_id,
                       'draft': True, 'uploaded': uploaded, 'reused': reused,
                       'assets': back}, ensure_ascii=False))
+    gho = os.environ.get('GITHUB_OUTPUT')
+    if gho:
+        try:
+            with open(gho, 'a', encoding='utf-8') as f:
+                f.write(f'release_id={rel_id}\n')
+                f.write(f'draft_status=DRAFT_OK\n')
+        except OSError:
+            pass
     return 0
 
 

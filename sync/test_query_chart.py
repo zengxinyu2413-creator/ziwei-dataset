@@ -533,6 +533,205 @@ def t_cli(tmp, recs, summary, idx_path, pack_path):
     ck('cli: missing index exit 12', rc3 == 12)
 
 
+
+# ============================================================ 4E.1 新增测试
+def t_bench_pilot_contract(tmp, recs, summary, idx_path, pack_path, src):
+    """A3: require_pilot 契约 —— 合法样本通过，各类缺陷失败。"""
+    import bench_remote_range as brr
+    good = {
+        'transport': 'github_release_https',
+        'asset': 'jiazi-00-jiazi.jsonl.zst',
+        'source_digest_ok': True, 'remote_index_digest_ok': True,
+        'exact_sample_set': True, 'repeat_same_keys': True,
+        'nonzero_offset_ok': True,
+        'index_unique_keys': 2000, 'source_compare_loaded': 100,
+        'error_count': 0,
+    }
+    for ph in ('first', 'repeat'):
+        good[ph] = {'requests': 100, 'unique_keys': 100, 'http_206_count': 100,
+                    'source_record_match': 100, 'verified': 100,
+                    'http_200_count': 0, 'error_count': 0, 'local_frame_hits': 0,
+                    'expected_bytes': 12345, 'bytes_received': 12345}
+    print('[18] require_pilot contract')
+    ck('pilot gate: good sample passes', brr.require_pilot(good) is True)
+    import copy
+    for mut, nm in (
+        (lambda d: d['first'].__setitem__('http_206_count', 99), '99/100 206'),
+        (lambda d: d['first'].__setitem__('verified', 99), '99/100 verified'),
+        (lambda d: d.__setitem__('index_unique_keys', 1999), 'index keys 1999'),
+        (lambda d: d['first'].__setitem__('bytes_received', 12344), 'short bytes'),
+        (lambda d: d['repeat'].__setitem__('error_count', 1), 'repeat error'),
+        (lambda d: d['first'].__setitem__('http_200_count', 1), 'http 200 present'),
+        (lambda d: d.__setitem__('exact_sample_set', False), 'dup keys'),
+        (lambda d: d.__setitem__('source_digest_ok', False), 'missing source digest'),
+        (lambda d: d.pop('repeat'), 'missing repeat phase'),
+    ):
+        bad = copy.deepcopy(good)
+        mut(bad)
+        ok = False
+        try:
+            brr.require_pilot(bad)
+        except (ValueError, KeyError):
+            ok = True
+        ck(f'pilot gate rejects: {nm}', ok)
+    bad = copy.deepcopy(good)
+    bad['first']['expected_bytes'] = 0
+    ok = False
+    try:
+        brr.require_pilot(bad)
+    except ValueError:
+        ok = True
+    ck('pilot gate rejects: zero expected bytes', ok)
+
+    bad = copy.deepcopy(good)
+    bad['repeat']['expected_bytes'] = 999
+    ok = False
+    try:
+        brr.require_pilot(bad)
+    except ValueError:
+        ok = True
+    ck('pilot gate rejects: repeat expectation mismatch', ok)
+
+
+def t_bench_key_selection():
+    """固定种子：首/中/末 + 不重复；sample_n 超界拒绝；零样本拒绝。"""
+    import bench_remote_range as brr
+    print('[19] sample key selection')
+    keys = [f'k{i:04d}' for i in range(2000)]
+    s1 = brr._pick_keys(keys, 100, 20261219)
+    s2 = brr._pick_keys(keys, 100, 20261219)
+    ck('pick: deterministic with fixed seed', s1 == s2)
+    ck('pick: exactly sample_n unique', len(s1) == 100 and len(set(s1)) == 100)
+    ck('pick: includes first key', keys[0] in s1)
+    ck('pick: includes middle key', keys[len(keys) // 2] in s1)
+    ck('pick: includes last key', keys[-1] in s1)
+    ck('pick: preserves source order', s1 == sorted(s1))
+    for bad_n in (0, 1, 2):
+        ok = False
+        try:
+            brr._pick_keys(keys, bad_n, 1)
+        except ValueError:
+            ok = True
+        ck(f'pick rejects sample_n={bad_n}', ok)
+    ok = False
+    try:
+        brr._pick_keys(keys[:50], 100, 1)
+    except ValueError:
+        ok = True
+    ck('pick rejects sample_n > index (no silent shrink)', ok)
+
+
+def t_auth_headers_scope():
+    """auth_headers：仅受信 API 主机带令牌；Accept octet-stream。"""
+    import bench_remote_range as brr
+    print('[20] auth header scope')
+    os.environ.pop('GH_TOKEN', None)
+    os.environ.pop('GITHUB_TOKEN', None)
+    os.environ['GH_TOKEN'] = 'test-token-xyz'
+    try:
+        h = brr._auth_headers()
+        ck('auth: carries bearer when token set', h.get('Authorization') == 'Bearer test-token-xyz')
+        ck('auth: Accept is octet-stream', h.get('Accept') == 'application/octet-stream')
+    finally:
+        os.environ.pop('GH_TOKEN', None)
+    ok = False
+    try:
+        brr._api_json('https://evil.example.com/repos/a/b/releases/1')
+    except ValueError:
+        ok = True
+    ck('api_json rejects untrusted host', ok)
+    ok = False
+    try:
+        brr._api_json('http://api.github.com/repos/a/b/releases/1')
+    except ValueError:
+        ok = True
+    ck('api_json rejects non-https', ok)
+
+
+def t_redirect_strips_auth():
+    """跨主机重定向去令牌、保留 Range；同主机保留。"""
+    import urllib.request as ur
+    print('[21] redirect auth stripping')
+    seen = {}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen['range'] = self.headers.get('Range')
+            seen['auth'] = self.headers.get('Authorization')
+            if self.path == '/a':
+                self.send_response(302)
+                # 跨源：换 hostname（localhost vs 127.0.0.1）
+                self.send_header('Location', f'http://localhost:{self.server.server_port}/b')
+                self.end_headers()
+                return
+            self.send_response(206)
+            self.send_header('Content-Range', 'bytes 0-3/100')
+            self.send_header('Content-Length', '4')
+            self.end_headers()
+            self.wfile.write(b'abcd')
+
+    srv = ThreadingHTTPServer(('127.0.0.1', 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        import bench_remote_range as brr
+        op = ur.build_opener(brr.urllib.request.HTTPRedirectHandler()
+                             if False else ur.HTTPRedirectHandler())
+        # 用 range_probe 的重定向处理器（跨主机去 Authorization）
+        import range_probe as rp
+        op = ur.build_opener(rp._StripAuthOnCrossHostRedirect())
+        req = ur.Request(f'http://127.0.0.1:{srv.server_port}/a',
+                         headers={'Range': 'bytes=0-3',
+                                  'Authorization': 'Bearer secret'})
+        op.open(req, timeout=10).read()
+        ck('redirect: cross-host drops Authorization', seen.get('auth') is None)
+        ck('redirect: Range preserved', seen.get('range') == 'bytes=0-3')
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
+def t_query_chart_exposes_raw_sha(tmp, recs, summary, idx_path, pack_path):
+    """字节级证据：query_chart 暴露 raw_record_sha256，且与源行 SHA 一致。"""
+    print('[22] raw record sha exposure')
+    url_map = {os.path.basename(pack_path): 'file://' + pack_path}
+    idx_url = 'file://' + idx_path
+
+    def resolver(n):
+        return url_map[n]
+
+    r = qc.query_chart(recs[0]['chart_key'], idx_url, resolver, store=qc.IndexStore(cache_dir=tmp))
+    ck('raw sha present in metrics', isinstance(r['metrics'].get('raw_record_sha256'), str))
+    ck('raw sha length 64', len(r['metrics'].get('raw_record_sha256', '')) == 64)
+    ck('raw bytes returned', isinstance(r.get('raw_bytes'), (bytes, bytearray)))
+    # 与索引中 record_sha256（由原始行计算）一致
+    ck('raw sha equals index record_sha256',
+       r['metrics']['raw_record_sha256'] == r['index_entry']['record_sha256'])
+
+
+def t_source_sha_byte_level(tmp, src):
+    """源分片字节级 SHA 计算：与 pack 索引 record_sha256 一致；缺键失败。"""
+    import bench_remote_range as brr
+    print('[23] source byte-level sha')
+    # 直接从源 .zst 计算若干键的 SHA
+    idx_path = os.path.join(tmp, 'out', bqp.index_filename_for('jiazi-00-jiazi.jsonl.zst'))
+    idx_lines = open(idx_path).read().strip().splitlines()
+    want = {}
+    for l in idx_lines:
+        e = json.loads(l)
+        want[e['chart_key']] = e['record_sha256']
+    got = brr._load_source_record_sha(src, set(want))
+    ck('source sha: all keys loaded', len(got) == len(want))
+    ck('source sha: byte-level match pack index',
+       all(got[k] == want[k] for k in want))
+    # 缺键 → 不返回该键（调用方必须失败）
+    got2 = brr._load_source_record_sha(src, set(want) | {'no-such-key'})
+    ck('source sha: missing key absent from result', 'no-such-key' not in got2)
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix='ziwei-query-test-')
     recs, summary, idx_path, pack_path, src = build_pack_fixture(tmp)
@@ -552,6 +751,18 @@ def main():
     t_build_end_to_end(tmp, recs, summary, idx_path, pack_path)
     t_naive_uncompressed_offset(tmp, recs, summary, idx_path, pack_path)
     t_cli(tmp, recs, summary, idx_path, pack_path)
+
+    try:
+        t_bench_pilot_contract(tmp, recs, summary, idx_path, pack_path, src)
+        t_bench_key_selection()
+        t_auth_headers_scope()
+        t_redirect_strips_auth()
+        t_query_chart_exposes_raw_sha(tmp, recs, summary, idx_path, pack_path)
+        t_source_sha_byte_level(tmp, src)
+    except Exception as e:
+        global FAIL
+        FAIL += 1
+        print('  FAIL (4E.1 new tests exception)', type(e).__name__, e)
 
     print(f'\n=== PASS {PASS}  FAIL {FAIL} ===')
     return 0 if FAIL == 0 else 1

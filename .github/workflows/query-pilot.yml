@@ -129,39 +129,59 @@ jobs:
             --resume > "$RUNNER_TEMP/build_summary.json"
           cat "$RUNNER_TEMP/build_summary.json"
 
-      - name: Stage 4 — range probe (must be 206, not 200)
-        run: |
-          set -euo pipefail
-          python3 sync/range_probe.py --repo "$REPO" --tag "$ORIG_TAG" --asset "$ASSET" \
-            --out "sync/bench/range_probe_${ASSET}.json"
-
       - name: Stage 5 — sample charts via HTTP Range client (local pack in runner)
+        if: ${{ github.event.inputs.upload_pack == 'true' }}
         run: |
           set -euo pipefail
           python3 sync/bench_local_pack.py --asset "$ASSET" \
             --pack-dir "$RUNNER_TEMP/out" --sample-n "$SAMPLE_N" \
             --out "sync/bench/bench_${ASSET}.json"
 
-      - name: Stage 6 — (optional) upload pack+index to new release tag
+      - name: Stage 6 — upload pack+index to NEW draft release (derived layer only)
         if: ${{ github.event.inputs.upload_pack == 'true' }}
+        id: stage6
         run: |
           set -euo pipefail
           extra=""
           if [ -n "${QUERY_RELEASE_ID:-}" ]; then extra="--release-id $QUERY_RELEASE_ID"; fi
+          out="$RUNNER_TEMP/stage6.json"
           python3 sync/upload_query_pack.py --repo "$REPO" --tag "$QUERY_TAG" \
-            $extra --pack-dir "$RUNNER_TEMP/out"
+            $extra --pack-dir "$RUNNER_TEMP/out" > "$out"
+          python3 - "$out" <<'PYEOF'
+          import json, os, sys
+          d = json.load(open(sys.argv[1], encoding='utf-8'))
+          rid = d.get('release_id')
+          if not isinstance(rid, int) or rid <= 0:
+              raise SystemExit('STAGE6_NO_RELEASE_ID')
+          if d.get('status') != 'DRAFT_OK':
+              raise SystemExit('STAGE6_NOT_OK')
+          print(f'### stage6 draft ok release_id={rid}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'release_id={rid}\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f'QUERY_RELEASE_ID={rid}\n')
+          PYEOF
 
-      - name: Stage 7 — (optional) benchmark range reads from Release itself
+      - name: Stage 6.5 — range probe on uploaded derived pack (must be 206, not 200)
         if: ${{ github.event.inputs.upload_pack == 'true' }}
+        id: stage4
         run: |
           set -euo pipefail
-          SRC="$RUNNER_TEMP/$ASSET"
-          extra=""
-          if [ -f "$SRC" ]; then extra="--source-chunk $SRC --source-asset $(basename "$ASSET")"; fi
-          rid=""
-          if [ -n "${QUERY_RELEASE_ID:-}" ]; then rid="--release-id $QUERY_RELEASE_ID"; fi
+          python3 sync/range_probe.py --repo "$REPO" --tag "$QUERY_TAG" \
+            --release-id "$QUERY_RELEASE_ID" \
+            --asset "${ASSET%%.*}.query.v1.pack" \
+            --out "sync/bench/range_probe_${ASSET}.json"
+
+
+      - name: Stage 7 — benchmark range reads from the SAME draft release
+        if: ${{ github.event.inputs.upload_pack == 'true' && steps.stage6.outputs.release_id != '' }}
+        run: |
+          set -euo pipefail
+          RID="${{ steps.stage6.outputs.release_id }}"
+          test -n "$RID"
           python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
-            --asset "$ASSET" --sample-n "$SAMPLE_N" --require-206 $rid $extra \
+            --release-id "$RID" --asset "$ASSET" --sample-n "$SAMPLE_N" \
+            --source-chunk "$RUNNER_TEMP/$ASSET" \
             --out "sync/bench/bench_remote_${ASSET}.json"
 
       - name: Step summary (sanitized, no keys / urls / body)
@@ -170,29 +190,37 @@ jobs:
         run: |
           set -uo pipefail
           f="sync/bench/bench_remote_${ASSET}.json"
-          if [ ! -f "$f" ]; then
-            echo "### query-pilot: no bench json" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           python3 - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PYEOF'
-          import json, sys
-          d = json.load(open(sys.argv[1], encoding='utf-8'))
-          keys = [k for k in ('http_206','http_200','read_ok','orig_match','errors',
-                              'n_keys','n_first','n_repeat','bytes_p50','bytes_p95',
-                              'latency_ms_p50','latency_ms_p95','index_bytes',
-                              'packs_total_bytes','status')]
-          print('### query-pilot bench (sanitized)')
+          import json, os, sys
+          p = sys.argv[1]
+          if not os.path.exists(p):
+              print('### query-pilot: no remote bench report')
+              print('status: NOT_VERIFIED (stage7 skipped or failed)')
+              raise SystemExit(0)
+          d = json.load(open(p, encoding='utf-8'))
+          def g(k, default='-'):
+              return d.get(k, default)
+          print('### query-pilot remote bench (sanitized)')
           print('```')
-          for k in keys:
-              if k in d:
-                  v = d[k]
-                  if isinstance(v, (int, float, str, bool)) or v is None:
-                      print(f'{k}: {v}')
-                  elif isinstance(v, dict):
-                      print(f'{k}: keys={len(v)}')
+          print('status:', g('status', 'UNKNOWN'))
+          print('transport:', g('transport'))
+          print('index_unique_keys:', g('index_unique_keys'))
+          print('sample_n:', g('sample_n'))
+          print('source_compare_loaded:', g('source_compare_loaded'))
+          for ph in ('first', 'repeat'):
+              r = d.get(ph) or {}
+              print(f'{ph}: requests={r.get("requests")} unique_keys={r.get("unique_keys")} '
+                    f'http_206_count={r.get("http_206_count")} '
+                    f'source_record_match={r.get("source_record_match")} '
+                    f'verified={r.get("verified")} errors={r.get("error_count")} '
+                    f'p50_ms={r.get("p50_ms")} p95_ms={r.get("p95_ms")} '
+                    f'expected_bytes={r.get("expected_bytes")} '
+                    f'bytes_received={r.get("bytes_received")}')
+          for k in ('source_digest_ok','remote_index_digest_ok','exact_sample_set',
+                    'repeat_same_keys','nonzero_offset_ok','error_count'):
+              print(f'{k}: {d.get(k)}')
           print('```')
           PYEOF
-          fi
 
       - name: Cleanup temp data
         if: always()

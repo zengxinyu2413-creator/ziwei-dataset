@@ -1,0 +1,223 @@
+name: query-full
+
+# 4E.2 全量分片：为单个甲子分片构建“派生查询层”(pack + 独立帧索引) 并做真实远程抽检。
+#
+# 与 query-pilot.yml 的区别（pilot 的 2,000 盘断言不得用于全量）：
+#   - 不传 --limit：必须读到 EOF，禁止静默截断（--limit 硬性不提供）。
+#   - 逐片独立 Release 草稿，tag 前缀 白名单 query-full-<shard>-<sha12>。
+#   - 结构断言按分片真实清单：8640 唯一键、每盘 1729 个有效正文位置。
+#   - 按实际 pack 分组验证，每包首帧偏移必须为 0（多包合法，不能用 pilot 的 1/99）。
+#   - 抽检：00 片 100 盘；01/59 各 10 盘；其余各至少 5 盘。
+#
+# 硬约束：
+#   - 原始草稿 Release 488800568 与 66 个附件只读。
+#   - 原始分片只在 runner 临时目录流式处理，结束删除；不上传 Artifacts、不入库。
+#   - 不覆盖已成功分片：同版本验收记录存在则跳过（见 check_acceptance.py）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset:
+        description: '原始分片文件名（如 jiazi-00-jiazi.jsonl.zst）'
+        required: true
+      shard:
+        description: '分片号（两位，如 00）'
+        required: true
+      sample_n:
+        description: '远程抽检盘数（00=100；01/59>=10；其余>=5）'
+        required: false
+        default: '5'
+      release_tag:
+        description: '派生层 Release tag（白名单必须匹配 query-full-<shard>-<sha12>）'
+        required: true
+      limit:
+        description: '禁止使用：保留以显式拒绝任何截断（必须留空或等于全量）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: query-full-${{ github.event.inputs.shard }}
+  cancel-in-progress: false
+
+env:
+  REPO: zengxinyu2413-creator/ziwei-dataset
+  ORIG_TAG: final-edition-original
+  ORIG_RELEASE_ID: '488800568'
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  full:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      QUERY_TAG: ${{ github.event.inputs.release_tag }}
+      ASSET: ${{ github.event.inputs.asset }}
+      SHARD: ${{ github.event.inputs.shard }}
+      SAMPLE_N: ${{ github.event.inputs.sample_n }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Gate 0 — reject any truncation request
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ github.event.inputs.limit }}" ]; then
+            echo "FULL_BUILD_LIMIT_FORBIDDEN" >&2
+            exit 1
+          fi
+          case "$QUERY_TAG" in
+            query-full-${SHARD}-*) : ;;
+            *) echo "TAG_PREFIX_NOT_WHITELISTED" >&2; exit 1 ;;
+          esac
+          case "$ASSET" in
+            jiazi-${SHARD}-jiazi.jsonl.zst) : ;;
+            *) echo "ASSET_SHARD_MISMATCH" >&2; exit 1 ;;
+          esac
+
+      - name: Gate 1 — 4E.1 acceptance record must exist and pass
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 sync/check_acceptance.py --state sync/state/query_pilot_acceptance.json \
+            --require run_id --require source_sha256
+
+      - name: Initialize query cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache_dir="$RUNNER_TEMP/query_cache"
+          mkdir -p "$cache_dir"
+          printf 'ZIWEI_QUERY_CACHE=%s\n' "$cache_dir" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install deps
+        run: pip install --no-cache-dir zstandard
+
+      - name: Unit tests (synthetic, no network)
+        run: |
+          set -euo pipefail
+          python3 sync/test_query_chart.py
+          python3 sync/test_stage7_main.py
+          python3 sync/test_stage7_wiring.py
+          python3 sync/test_full_shard.py
+
+      - name: Stage 2 — download source shard into runner temp (cloud only)
+        run: |
+          set -euo pipefail
+          python3 sync/fetch_release_asset.py --repo "$REPO" --tag "$ORIG_TAG" \
+            --release-id "${ORIG_RELEASE_ID:-488800568}" \
+            --asset "$ASSET" --out-dir "$RUNNER_TEMP"
+
+      - name: Stage 2.5 — source sha256 must match frozen state
+        run: |
+          set -euo pipefail
+          python3 sync/verify_source_sha.py --asset "$ASSET" --dir "$RUNNER_TEMP" \
+            --state sync/state/final-edition.json
+
+      - name: Stage 3 — build FULL pack + index (read to EOF, no limit)
+        run: |
+          set -euo pipefail
+          python3 sync/build_query_pack.py \
+            --src "$RUNNER_TEMP/$ASSET" \
+            --pack-dir "$RUNNER_TEMP/out" \
+            --pack-name "${ASSET%%.*}.query.v1.pack" \
+            --source-version "$ORIG_TAG" \
+            --source-asset "$ASSET" \
+            --schema-version fe-schema-v1 --index-version qidx-v1 \
+            > "$RUNNER_TEMP/build_summary.json"
+          cat "$RUNNER_TEMP/build_summary.json"
+
+      - name: Stage 4 — full structure verification (8640 keys / 1729 per chart)
+        run: |
+          set -euo pipefail
+          python3 sync/verify_full_shard.py --asset "$ASSET" --shard "$SHARD" \
+            --pack-dir "$RUNNER_TEMP/out" \
+            --src "$RUNNER_TEMP/$ASSET" \
+            --out "$RUNNER_TEMP/structure.json"
+          cat "$RUNNER_TEMP/structure.json"
+
+      - name: Stage 6 — upload pack+index to NEW draft release (derived layer only)
+        id: stage6
+        run: |
+          set -euo pipefail
+          extra=""
+          if [ -n "${QUERY_RELEASE_ID:-}" ]; then extra="--release-id $QUERY_RELEASE_ID"; fi
+          out="$RUNNER_TEMP/stage6.json"
+          python3 sync/upload_query_pack.py --repo "$REPO" --tag "$QUERY_TAG" \
+            $extra --pack-dir "$RUNNER_TEMP/out" > "$out"
+          python3 - "$out" <<'PYEOF'
+          import json, os, sys
+          d = json.load(open(sys.argv[1], encoding='utf-8'))
+          rid = d.get('release_id')
+          if not isinstance(rid, int) or rid <= 0:
+              raise SystemExit('STAGE6_NO_RELEASE_ID')
+          if d.get('status') != 'DRAFT_OK':
+              raise SystemExit('STAGE6_NOT_OK')
+          print(f'### stage6 draft ok release_id={rid}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
+              f.write(f'release_id={rid}\n')
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f'QUERY_RELEASE_ID={rid}\n')
+          PYEOF
+
+      - name: Stage 6.5 — range probe on uploaded derived pack (must be 206, not 200)
+        id: stage4
+        run: |
+          set -euo pipefail
+          python3 sync/range_probe.py --repo "$REPO" --tag "$QUERY_TAG" \
+            --release-id "$QUERY_RELEASE_ID" \
+            --asset "${ASSET%%.*}.query.v1.pack" \
+            --out "sync/bench/range_probe_${ASSET}.json"
+
+      - name: Stage 7 — remote sample from the SAME draft release
+        if: ${{ steps.stage6.outputs.release_id != '' }}
+        run: |
+          set -euo pipefail
+          RID="${{ steps.stage6.outputs.release_id }}"
+          test -n "$RID"
+          python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
+            --release-id "$RID" --asset "$ASSET" --sample-n "$SAMPLE_N" \
+            --source-chunk "$RUNNER_TEMP/$ASSET" \
+            --out "sync/bench/bench_remote_${ASSET}.json"
+
+      - name: Step summary (sanitized, no keys / urls / body)
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          python3 - "${ASSET}" "${SHARD}" >> "$GITHUB_STEP_SUMMARY" <<'PYEOF'
+          import json, os, sys
+          asset, shard = sys.argv[1], sys.argv[2]
+          p = f'sync/bench/bench_remote_{asset}.json'
+          print(f'### query-full shard {shard} (sanitized)')
+          print('```')
+          if not os.path.exists(p):
+              print('status: NOT_VERIFIED (stage7 skipped or failed)')
+              raise SystemExit(0)
+          d = json.load(open(p, encoding='utf-8'))
+          print('status:', d.get('status', 'UNKNOWN'))
+          for ph in ('first', 'repeat'):
+              r = d.get(ph) or {}
+              print(f'{ph}: requests={r.get("requests")} verified={r.get("verified")} '
+                    f'http_206_count={r.get("http_206_count")} errors={r.get("error_count")}')
+          print('```')
+          PYEOF
+
+      - name: Cleanup temp data
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          [ -n "${RUNNER_TEMP:-}" ] || exit 0
+          find "$RUNNER_TEMP" -maxdepth 1 -name '*.zst' -user "$(id -u)" -delete 2>/dev/null || true
+          for d in "$RUNNER_TEMP/out" "$RUNNER_TEMP/query_cache"; do
+            [ -d "$d" ] && rm -rf -- "$d" || true
+          done

@@ -1,0 +1,80 @@
+"""Synthetic only. Run this file next to sync/bench_remote_range.py."""
+import contextlib, hashlib, io, json, os, pathlib, tempfile, unittest
+from unittest.mock import patch
+import bench_remote_range as b
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+class Wiring(unittest.TestCase):
+    def test_main(self):
+        stem = 'jiazi-00-jiazi'
+        pack = stem + '.query.v1.pack'
+        idx = 'query_index_' + stem + '.jsonl'
+        lines, records, sizes, offset = [], {}, {}, 0
+        for i in range(2000):
+            k = f'synthetic-{i:04}'
+            n = 21 + i % 37
+            raw = json.dumps({'k': k}).encode()
+            sizes[k], records[k] = n, sha(raw)
+            row = dict(chart_key=k, offset=offset, compressed_length=n,
+                       uncompressed_length=len(raw), pack_name=pack,
+                       compressed_sha256=sha(b'x' * n), record_sha256=sha(raw),
+                       source_version='test', schema_version='test', index_version='test')
+            lines.append(json.dumps(row) + '\n')
+            offset += n
+        index = ''.join(lines)
+        def asset(i, name, size, digest):
+            return dict(id=i, name=name, size=size, state='uploaded',
+                        url='https://api.github.com/repos/test/fixture/releases/assets/'+str(i),
+                        digest='sha256:'+digest)
+        assets = {idx: asset(1, idx, len(index.encode()), sha(index.encode())),
+                  pack: asset(2, pack, offset, sha(b'x' * offset))}
+        for bad in (True, False):
+            with self.subTest(corrupt_repeat=bad), tempfile.TemporaryDirectory() as d:
+                src = pathlib.Path(d, stem+'.jsonl.zst')
+                src.write_bytes(b'synthetic-io-only')
+                out = pathlib.Path(d, 'result.json')
+                calls = []
+                def read(k, *_args, **_kw):
+                    calls.append(k)
+                    digest = '0'*64 if bad and len(calls) == 101 else records[k]
+                    return {'metrics': dict(http_status=206, bytes_transferred=sizes[k],
+                            local_frame_hits=0, raw_record_sha256=digest, decompress_sec=0)}
+                def lookup(_path, wanted):
+                    return {k:records[k] for k in wanted}
+                with contextlib.ExitStack() as stack:
+                    use = stack.enter_context
+                    use(patch.dict(os.environ, {'RUNNER_TEMP': d, 'GH_TOKEN':'', 'GITHUB_TOKEN':''}))
+                    use(patch.object(b, '_assets', return_value=assets))
+                    use(patch.object(b.qc.IndexStore, '_download', return_value=index))
+                    use(patch.object(b, '_load_source_record_sha', side_effect=lookup))
+                    use(patch.object(b.qc, 'query_chart', side_effect=read))
+                    use(patch('socket.socket.connect', side_effect=AssertionError('no network')))
+                    use(contextlib.redirect_stdout(io.StringIO()))
+                    err = use(contextlib.redirect_stderr(io.StringIO()))
+                    rc = b.main(['--repo','test/fixture','--tag','test','--release-id','17',
+                        '--asset',src.name,'--sample-n','100','--source-chunk',str(src),'--out',str(out)])
+                r = json.loads(out.read_text())
+                self.assertEqual(len(calls), 200)
+                self.assertEqual(len(set(calls[:100])), 100)
+                self.assertEqual(set(calls[:100]), set(calls[100:]))
+                self.assertTrue({'synthetic-0000','synthetic-1000','synthetic-1999'} <= set(calls[:100]))
+                for p in ('first','repeat'):
+                    x = r[p]
+                    expected = sum(sizes[k] for k in calls[:100])
+                    self.assertEqual(x['http_206_count'], 100)
+                    self.assertEqual((x['expected_bytes'], x['bytes_received']), (expected, expected))
+                    self.assertEqual(x['verified'], 99 if bad and p == 'repeat' else 100)
+                    if not bad:
+                        self.assertEqual((x['verified_zero_offset'],x['verified_positive_offset']), (1,99))
+                if bad:
+                    self.assertNotEqual(rc, 0)
+                    self.assertIs(r['repeat_same_keys'], False)
+                else:
+                    self.assertEqual(rc, 0, err.getvalue()[-180:])
+                    self.assertIs(r['nonzero_offset_ok'], True)
+                    self.assertIs(r['repeat_same_keys'], True)
+
+if __name__ == '__main__':
+    unittest.main()

@@ -294,7 +294,7 @@ def main(argv=None):
 
     # 索引中的帧压缩长度（expected_bytes 的独立来源）；索引布局用附件给定校验。
     try:
-        expected_bytes, exp_zeros, exp_pos = verify_pilot_layout(
+        expected_bytes, exp_pos, exp_zeros = verify_pilot_layout(
             entries, keys, pack_name, assets[pack_name]['size'])
     except (ValueError, KeyError) as e:
         print(f'PILOT_LAYOUT_FAIL: {type(e).__name__}: {e}')

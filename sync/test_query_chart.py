@@ -759,6 +759,9 @@ def main():
         t_redirect_strips_auth()
         t_query_chart_exposes_raw_sha(tmp, recs, summary, idx_path, pack_path)
         t_source_sha_byte_level(tmp, src)
+        t_stage7_layout_gate()
+        t_stage7_duplicate_index_key()
+        t_stage7_content_range_total()
     except Exception as e:
         global FAIL
         FAIL += 1
@@ -766,6 +769,154 @@ def main():
 
     print(f'\n=== PASS {PASS}  FAIL {FAIL} ===')
     return 0 if FAIL == 0 else 1
+
+
+
+
+# ── 4E.1 Stage 7 layout gate regressions (synthetic, no network) ──
+
+def t_stage7_layout_gate():
+    import bench_remote_range as brr
+
+    def mk(n=2000, pack='p.pack', size_each=16):
+        entries = {}
+        off = 0
+        for i in range(n):
+            k = f'K{i:05d}'
+            entries[k] = {'chart_key': k, 'pack_name': pack, 'offset': off,
+                          'compressed_length': size_each}
+            off += size_each
+        return entries, off
+
+    entries, total = mk()
+    keys = brr._pick_keys(list(entries), 100, brr.DEFAULT_SEED)
+    # 1) valid layout: first frame offset 0 is legal, 1 zero + 99 positive
+    exp, pos, zer = brr.verify_pilot_layout(entries, keys, 'p.pack', total)
+    ck('layout gate: 1 zero + 99 positive offsets accepted', exp == len(keys) * 16 and zer == 1 and pos == 99)
+    assert {list(entries)[0], list(entries)[1000], list(entries)[-1]} <= set(keys)
+
+    # 2) all-zero offsets -> BAD_LAYOUT
+    bad = {k: dict(v, offset=0) for k, v in entries.items()}
+    try:
+        brr.verify_pilot_layout(bad, keys, 'p.pack', total)
+        ck('layout gate: all-zero offsets must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: all-zero -> {e}', str(e) == 'BAD_LAYOUT')
+
+    # 3) negative offset -> BAD_FRAME
+    bad = dict(entries)
+    k0 = list(bad)[5]
+    bad[k0] = dict(bad[k0], offset=-1)
+    try:
+        brr.verify_pilot_layout(bad, keys, 'p.pack', total)
+        ck('layout gate: negative offset must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: negative -> {e}', str(e) == 'BAD_FRAME')
+
+    # 4) overlap -> BAD_LAYOUT
+    bad = dict(entries)
+    k1 = list(bad)[7]
+    bad[k1] = dict(bad[k1], offset=bad[k1]['offset'] - 1)
+    try:
+        brr.verify_pilot_layout(bad, keys, 'p.pack', total)
+        ck('layout gate: overlap must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: overlap -> {e}', str(e) == 'BAD_LAYOUT')
+
+    # 5) wrong pack size -> BAD_PACK_SIZE / BAD_LAYOUT
+    try:
+        brr.verify_pilot_layout(entries, keys, 'p.pack', total + 1)
+        ck('layout gate: wrong pack size must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: size -> {e}', str(e) in ('BAD_LAYOUT', 'BAD_COVERAGE'))
+
+    # 6) wrong binding -> BAD_BINDING
+    bad = dict(entries)
+    bad[k1] = dict(bad[k1], pack_name='other.pack')
+    try:
+        brr.verify_pilot_layout(bad, keys, 'p.pack', total)
+        ck('layout gate: pack name mismatch must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: binding -> {e}', str(e) == 'BAD_BINDING')
+
+    # 7) duplicate sample key -> BAD_SAMPLE_SIZE
+    try:
+        brr.verify_pilot_layout(entries, keys[:-1] + [keys[0]], 'p.pack', total)
+        ck('layout gate: duplicate sample key must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: dup key -> {e}', str(e) == 'BAD_SAMPLE_SIZE')
+
+    # 8) missing first/mid/last in sample -> BAD_SAMPLE_KEYS
+    other = [k for k in entries if k not in set(keys)][:100]
+    try:
+        brr.verify_pilot_layout(entries, other, 'p.pack', total)
+        ck('layout gate: unanchored sample must fail', False)
+    except ValueError as e:
+        ck(f'layout gate: anchors -> {e}', str(e) == 'BAD_SAMPLE_KEYS')
+
+    # 9) require_pilot rejects any nonzero failure flag
+    good = {
+        'transport': 'github_release_https', 'asset': 'jiazi-00-jiazi.jsonl.zst',
+        'source_digest_ok': True, 'remote_index_digest_ok': True,
+        'exact_sample_set': True, 'repeat_same_keys': True,
+        'nonzero_offset_ok': True, 'index_unique_keys': 2000,
+        'source_compare_loaded': 100, 'error_count': 0,
+        'first': {}, 'repeat': {},
+    }
+    for ph in ('first', 'repeat'):
+        good[ph] = {'requests': 100, 'unique_keys': 100, 'http_206_count': 100,
+                    'source_record_match': 100, 'verified': 100,
+                    'http_200_count': 0, 'error_count': 0, 'local_frame_hits': 0,
+                    'expected_bytes': 1000, 'bytes_received': 1000}
+    ck('require_pilot accepts fully valid report', brr.require_pilot(good) is True)
+    import copy
+    for name, mut in (
+        ('nonzero_offset_ok', lambda d: d.update(nonzero_offset_ok=False)),
+        ('remote_index_digest_ok', lambda d: d.update(remote_index_digest_ok=False)),
+        ('source_digest_ok', lambda d: d.update(source_digest_ok=False)),
+        ('repeat_same_keys', lambda d: d.update(repeat_same_keys=False)),
+        ('error_count', lambda d: d.update(error_count=1)),
+        ('http_206_count', lambda d: d['first'].update(http_206_count=99)),
+        ('verified', lambda d: d['repeat'].update(verified=99)),
+        ('http_200_count', lambda d: d['first'].update(http_200_count=1)),
+        ('local_frame_hits', lambda d: d['repeat'].update(local_frame_hits=1)),
+        ('bytes_received', lambda d: d['first'].update(bytes_received=999)),
+    ):
+        bad = copy.deepcopy(good)
+        mut(bad)
+        try:
+            brr.require_pilot(bad)
+            ck(f'require_pilot must reject {name}', False)
+        except ValueError:
+            ck(f'require_pilot rejects subtle {name}', True)
+
+
+def t_stage7_duplicate_index_key():
+    import tempfile as _tf
+    d = _tf.mkdtemp(prefix='dupidx_')
+    ip = os.path.join(d, 'idx.jsonl')
+    line = json.dumps({'chart_key': 'K1', 'pack_name': 'p.pack', 'offset': 0,
+                       'compressed_length': 8, 'compressed_sha256': 'a'*64,
+                       'uncompressed_length': 8, 'record_sha256': 'b'*64,
+                       'source_version': 'v1', 'schema_version': 'v1',
+                       'index_version': 'v1'})
+    with open(ip, 'w', encoding='utf-8') as f:
+        f.write(line + '\n' + line + '\n')
+    qc2 = __import__('query_chart')
+    st = qc2.IndexStore(cache_dir=os.path.join(d, 'c'))
+    try:
+        st.load('file://' + ip)
+        ck('duplicate chart_key in index must raise', False)
+    except Exception as e:
+        ck(f'duplicate index key rejected: {type(e).__name__}', 'duplicate' in str(e).lower())
+
+
+def t_stage7_content_range_total():
+    import re
+    ck('content-range regex parses valid form',
+       re.match(r'^bytes (\d+)-(\d+)/(\d+|\*)$', 'bytes 0-15/32000') is not None)
+    ck('content-range regex rejects missing total',
+       re.match(r'^bytes (\d+)-(\d+)/(\d+|\*)$', 'bytes 0-15') is None)
 
 
 if __name__ == '__main__':

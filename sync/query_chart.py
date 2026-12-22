@@ -38,6 +38,7 @@
       --index-asset query_index_jiazi-00-jiazi.jsonl
 """
 import argparse
+import re
 import hashlib
 import io
 import json
@@ -124,7 +125,7 @@ class _NoRedirectAuth(urllib.request.HTTPRedirectHandler):
 
 
 def http_range_get(url, start, end, headers=None, timeout=DEFAULT_TIMEOUT,
-                   max_redirects=5, recorder=None):
+                   max_redirects=5, recorder=None, expected_total=None):
     """发 Range 请求，返回 (status, headers_dict, body_bytes[, meta])。
 
     约束：
@@ -153,7 +154,7 @@ def http_range_get(url, start, end, headers=None, timeout=DEFAULT_TIMEOUT,
         # 416 等：明确报错
         raise QueryError(f'HTTP {e.code} on range {start}-{end}: {e.reason}')
 
-    return _handle_response(resp, start, end, hops)
+    return _handle_response(resp, start, end, hops, expected_total=expected_total)
 
 
 def _file_range_get(url, start, end):
@@ -165,7 +166,7 @@ def _file_range_get(url, start, end):
                   'Content-Length': str(len(data))}, data, {'hops': []})
 
 
-def _handle_response(resp, start, end, hops):
+def _handle_response(resp, start, end, hops, expected_total=None):
     status = resp.status
     hdrs = {k.lower(): v for k, v in resp.headers.items()}
     hops.append({'url': resp.geturl(), 'status': status})
@@ -202,6 +203,27 @@ def _handle_response(resp, start, end, hops):
         except Exception:
             pass
         raise QueryError(f'Content-Range mismatch: got {cr!r}, expected prefix {expect!r}')
+    # 严格解析起止与总长，并核对远端资产大小
+    m_cr = re.match(r'^bytes (\d+)-(\d+)/(\d+|\*)$', cr.strip())
+    if not m_cr:
+        try:
+            resp.close()
+        except Exception:
+            pass
+        raise QueryError(f'Content-Range unparsable: {cr!r}')
+    cr_start, cr_end, cr_total = int(m_cr.group(1)), int(m_cr.group(2)), m_cr.group(3)
+    if cr_start != start or cr_end != end:
+        try:
+            resp.close()
+        except Exception:
+            pass
+        raise QueryError(f'Content-Range bounds mismatch: {cr_start}-{cr_end} != {start}-{end}')
+    if cr_total != '*' and expected_total is not None and int(cr_total) != expected_total:
+        try:
+            resp.close()
+        except Exception:
+            pass
+        raise QueryError(f'Content-Range total mismatch: {cr_total} != {expected_total}')
 
     cl = hdrs.get('content-length')
     if cl is not None:
@@ -267,6 +289,7 @@ class IndexStore:
             except OSError:
                 pass
         entries = {}
+        seen_raw = set()
         for i, line in enumerate(text.splitlines()):
             if not line.strip():
                 continue
@@ -279,9 +302,26 @@ class IndexStore:
                         'source_version', 'schema_version', 'index_version'):
                 if req not in e:
                     raise QueryError(f'index line {i} missing field {req!r}')
+            # 重复键必须在写入字典前报错，不能靠字典长度掩盖
+            if e['chart_key'] in seen_raw:
+                raise QueryError(f'index duplicate chart_key at line {i}')
+            seen_raw.add(e['chart_key'])
             entries[e['chart_key']] = e
         self._mem[index_url] = entries
         return entries
+
+    def raw_digest(self, index_url):
+        """对远程索引原始字节（不经解析/重排）计算 SHA-256。"""
+        text = self._raw_text(index_url)
+        return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+    def _raw_text(self, index_url, max_bytes=MAX_INDEX_BYTES):
+        cp = self._cache_path(index_url)
+        if os.path.exists(cp):
+            return _read_file_text(cp, max_bytes)
+        if _is_file(index_url):
+            return _read_file_text(_file_path(index_url), max_bytes)
+        return self._download(index_url, max_bytes)
 
     def _download(self, url, max_bytes):
         self._downloads += 1
@@ -331,7 +371,7 @@ def _parse_source_version_parts(source_version):
 
 def fetch_frame(index_entry, url_resolver, source_version_expected=None,
                 schema_version_expected=None, timeout=DEFAULT_TIMEOUT,
-                auth_headers=None):
+                auth_headers=None, pack_size=None):
     """按索引条目取一帧并做全部校验。
 
     url_resolver(pack_name) -> URL（http/https/file）
@@ -359,7 +399,8 @@ def fetch_frame(index_entry, url_resolver, source_version_expected=None,
 
     t0 = time.perf_counter()
     status, hdrs, body, meta = http_range_get(
-        pack_url, off, off + clen - 1, headers=auth_headers, timeout=timeout)
+        pack_url, off, off + clen - 1, headers=auth_headers, timeout=timeout,
+        expected_total=pack_size)
     t_net = time.perf_counter() - t0
 
     if len(body) != clen:
@@ -434,7 +475,8 @@ def _extract_chart_key_from_record(rec):
 # ---- 高层 API --------------------------------------------------------------
 def query_chart(chart_key, index_url, url_resolver, *,
                 source_version_expected=None, schema_version_expected=None,
-                store=None, timeout=DEFAULT_TIMEOUT, auth_headers=None):
+                store=None, timeout=DEFAULT_TIMEOUT, auth_headers=None,
+                pack_size=None):
     """查询单盘。返回 {'record':..., 'metrics':..., 'index_entry':...}。
 
     失败均为 QueryError（含 ChartNotFound / QueryNotReady / RangeUnsupported）。
@@ -453,7 +495,7 @@ def query_chart(chart_key, index_url, url_resolver, *,
         entry, url_resolver,
         source_version_expected=source_version_expected,
         schema_version_expected=schema_version_expected,
-        timeout=timeout, auth_headers=auth_headers)
+        timeout=timeout, auth_headers=auth_headers, pack_size=pack_size)
     metrics['index_load_sec'] = round(t_load, 6)
     # 字节级证据：解压后原始 payload 的 sha256（未重新序列化）
     metrics['raw_record_sha256'] = sha256_bytes(raw)

@@ -168,6 +168,35 @@ def _pick_keys(all_keys, sample_n, seed):
     return [all_keys[i] for i in sorted(picks)]
 
 
+def verify_pilot_layout(entries, keys, pack_name, pack_bytes):
+    """仅用于 4E.1 的单个无头、无填充的连续帧 pack。"""
+    if type(pack_bytes) is not int or pack_bytes <= 0:
+        raise ValueError("BAD_PACK_SIZE")
+    if len(entries) != 2000 or len(keys) != 100 or len(set(keys)) != 100:
+        raise ValueError("BAD_SAMPLE_SIZE")
+    rows = list(entries)
+    selected = set(keys)
+    if not {rows[0], rows[len(rows)//2], rows[-1]} <= selected <= set(rows):
+        raise ValueError("BAD_SAMPLE_KEYS")
+    next_start, expected, positives, zeros = 0, 0, 0, 0
+    for key, e in entries.items():
+        off, size = e["offset"], e["compressed_length"]
+        if type(off) is not int or type(size) is not int or off < 0 or size <= 0:
+            raise ValueError("BAD_FRAME")
+        if e["pack_name"] != pack_name or e["chart_key"] != key:
+            raise ValueError("BAD_BINDING")
+        if off != next_start or off + size > pack_bytes:
+            raise ValueError("BAD_LAYOUT")
+        next_start = off + size
+        if key in selected:
+            expected += size
+            positives += int(off > 0)
+            zeros += int(off == 0)
+    if next_start != pack_bytes or zeros != 1 or positives != len(keys) - 1:
+        raise ValueError("BAD_COVERAGE")
+    return expected, positives, zeros
+
+
 def require_pilot(d):
     """最后一道检查（来自附件 A3，未改动语义）。"""
     def check(condition, name):
@@ -263,19 +292,14 @@ def main(argv=None):
         print(f'SOURCE_KEYS_MISSING: {len(src_sha)} != {args.sample_n}')
         return 15
 
-    # 索引中的帧压缩长度（expected_bytes 的独立来源）
-    expected_bytes = 0
-    nonzero_offset_ok = True
-    for k in keys:
-        e = entries[k]
-        clen = e.get('compressed_length')
-        off = e.get('offset')
-        if not isinstance(clen, int) or clen <= 0:
-            print(f'INDEX_BAD_LENGTH: {k}')
-            return 16
-        if not isinstance(off, int) or off <= 0:
-            nonzero_offset_ok = False
-        expected_bytes += clen
+    # 索引中的帧压缩长度（expected_bytes 的独立来源）；索引布局用附件给定校验。
+    try:
+        expected_bytes, exp_zeros, exp_pos = verify_pilot_layout(
+            entries, keys, pack_name, assets[pack_name]['size'])
+    except (ValueError, KeyError) as e:
+        print(f'PILOT_LAYOUT_FAIL: {type(e).__name__}: {e}')
+        return 16
+    nonzero_offset_ok = False  # 只有两轮实测通过后才置真
 
     def resolver(pack_name):
         u = _asset_url(assets, pack_name)
@@ -283,11 +307,14 @@ def main(argv=None):
             raise qc.QueryNotReady(f'pack not published: {pack_name}')
         return u
 
-    # index 自身摘要（独立于 pack 帧的摘要）
+    # index 自身摘要：对真实远程索引原始字节算 SHA-256，并与构建摘要/远端 digest 比对
     remote_index_digest_ok = False
     try:
         ia = assets[idx_name]
-        remote_index_digest_ok = bool(ia.get('digest'))
+        raw_sha = store.raw_digest(idx_url) if hasattr(store, 'raw_digest') else None
+        digest_field = (ia.get('digest') or '').strip()
+        built = (digest_field.split('sha256:')[-1] if digest_field else '')
+        remote_index_digest_ok = bool(raw_sha) and bool(built) and raw_sha == built
     except Exception:
         remote_index_digest_ok = False
 
@@ -301,11 +328,16 @@ def main(argv=None):
         bytes_received = 0
         local_frame_hits = 0
         seen = set()
+        ok_keys = set()
+        ok_zero = 0
+        ok_pos = 0
+        err_types = {}
         for k in keys_list:
             try:
                 t0 = time.perf_counter()
                 r = qc.query_chart(k, idx_url, resolver, store=store,
-                                   auth_headers=_auth_headers())
+                                   auth_headers=_auth_headers(),
+                                   pack_size=assets[pack_name]['size'])
                 lat.append((time.perf_counter() - t0) * 1000)
                 m = r['metrics']
                 byt.append(m.get('bytes_transferred', 0))
@@ -316,8 +348,11 @@ def main(argv=None):
                     n206 += 1
                 elif st == 200:
                     n200 += 1
+                    err_types['HTTP_200'] = err_types.get('HTTP_200', 0) + 1
+                    continue
                 else:
                     nerr += 1
+                    err_types['bad_status'] = err_types.get('bad_status', 0) + 1
                     continue
                 # 字节级一致：pack 内原始 payload 的 sha256 vs 原始 JSONL 行的 sha256
                 ok_src = (got is not None and got == want_src_sha.get(k))
@@ -326,12 +361,19 @@ def main(argv=None):
                 # 逐次 verified：远程读取 + 206 + 区间 + 长度 + 键 + 帧 + 源记录
                 if st == 206 and ok_src and k not in seen:
                     nverified += 1
+                    ok_keys.add(k)
+                    off = entries[k].get('offset')
+                    if off == 0:
+                        ok_zero += 1
+                    elif isinstance(off, int) and off > 0:
+                        ok_pos += 1
                 seen.add(k)
                 if r.get('metrics', {}).get('local_frame_hits'):
                     local_frame_hits += 1
                 bytes_received += m.get('bytes_transferred', 0)
             except Exception as e:
                 nerr += 1
+                err_types[type(e).__name__] = err_types.get(type(e).__name__, 0) + 1
         return {
             'requests': len(keys_list), 'unique_keys': len(seen),
             'http_206_count': n206, 'http_200_count': n200,
@@ -341,20 +383,37 @@ def main(argv=None):
             'p50_ms': round(_pct(sorted(lat), 0.5), 2),
             'p95_ms': round(_pct(sorted(lat), 0.95), 2),
             'mean_ms': round(statistics.mean(lat), 2) if lat else 0,
-        }
+            'verified_keys_hash': hashlib.sha256(
+                '\n'.join(sorted(ok_keys)).encode()).hexdigest(),
+            'verified_zero_offset': ok_zero,
+            'verified_positive_offset': ok_pos,
+            'error_types': err_types,
+        }, ok_keys
 
-    first = run_phase(keys, src_sha)
-    repeat = run_phase(keys, src_sha)
+    first, first_keys = run_phase(keys, src_sha)
+    repeat, repeat_keys = run_phase(keys, src_sha)
+
+    # 两轮实测：1 个零偏移 + 99 个正偏移，且实际通过键集合 == 抽样集合
+    want = set(keys)
+    layout_ok = all(
+        ph['verified_zero_offset'] == 1 and
+        ph['verified_positive_offset'] == len(keys) - 1 and
+        ph['verified_zero_offset'] + ph['verified_positive_offset'] == len(keys)
+        for ph in (first, repeat))
+    nonzero_offset_ok = bool(layout_ok and exp_zeros == 1 and
+                             exp_pos == len(keys) - 1 and
+                             first_keys == want and repeat_keys == want)
+    repeat_same_keys = bool(first_keys == repeat_keys == want)
 
     out = {
         'asset': args.asset,
         'tag': args.tag,
         'release_id': args.release_id,
         'transport': 'github_release_https',
-        'source_digest_ok': bool(src_sha),
+        'source_digest_ok': bool(src_sha) and len(src_sha) == args.sample_n,
         'remote_index_digest_ok': remote_index_digest_ok,
-        'exact_sample_set': len(set(keys)) == args.sample_n,
-        'repeat_same_keys': True,  # 两轮用同一 keys_list
+        'exact_sample_set': len(set(keys)) == args.sample_n and want == set(keys),
+        'repeat_same_keys': repeat_same_keys,
         'nonzero_offset_ok': nonzero_offset_ok,
         'index_unique_keys': len(entries),
         'source_compare_loaded': len(src_sha),

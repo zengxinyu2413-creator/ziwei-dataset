@@ -89,7 +89,12 @@ def main(argv=None):
         segs = 0
         keys = set()
         empties = 0
-        for rec in it:
+        for raw in it:
+            # stream_lines_local yields raw bytes (one JSON object per line)
+            try:
+                rec = json.loads(raw)
+            except Exception as e:
+                raise ValueError('invalid json record at %d: %s' % (n + 1, type(e).__name__))
             if not isinstance(rec, dict):
                 raise ValueError('non-object record at %d' % (n + 1))
             if probe is None:

@@ -89,25 +89,27 @@ def main(argv=None):
         segs = 0
         keys = set()
         empties = 0
-        for raw in it:
-            # stream_lines_local yields raw bytes (one JSON object per line)
+        for line_no, line in enumerate(it, 1):
             try:
-                rec = json.loads(raw)
+                rec = json.loads(line)
             except Exception as e:
-                raise ValueError('invalid json record at %d: %s' % (n + 1, type(e).__name__))
+                raise ValueError(f'BAD_RECORD at {line_no}: {type(e).__name__}')
             if not isinstance(rec, dict):
-                raise ValueError('non-object record at %d' % (n + 1))
+                raise ValueError(f'BAD_RECORD at {line_no}')
             if probe is None:
                 probe = rv.detect_schema(rec)
-            ok, rep = rv.validate_chart(rec, probe)
-            if not ok:
-                raise ValueError('chart %d invalid: %s' % (n + 1, rep))
-            segs += rv.chart_segments(rec, probe)
-            k = rec.get('k')
-            if k is not None:
-                if k in keys:
-                    raise ValueError('duplicate chart key %r' % k)
-                keys.add(k)
+            rep = rv.validate_chart(rec, probe)
+            if not isinstance(rep, dict) or rep.get('ok') is not True:
+                raise ValueError(f'INVALID_CHART at {line_no}: '
+                                 f'{(rep or {}).get("fail")}')
+            key = rep['key']
+            if not isinstance(key, str) or not key or key in keys:
+                raise ValueError(f'BAD_KEY at {line_no}')
+            keys.add(key)
+            segments = rv.chart_segments(rec, probe)
+            if segments != rv.SEG_PER_CHART:
+                raise ValueError(f'BAD_SEGMENTS at {line_no}: {segments}')
+            segs += segments
             n += 1
         if n != rv.EXPECT_CHARTS:
             raise ValueError('chart count %d != %d' % (n, rv.EXPECT_CHARTS))

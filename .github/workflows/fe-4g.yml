@@ -1,0 +1,49 @@
+name: FE 4G candidate audit
+'on':
+  workflow_dispatch:
+    inputs:
+      shard:
+        type: choice
+        required: true
+        default: '00'
+        options: ['00']
+        description: 'Discovery shard (00 only)'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Offline gates and private scratch
+        env:
+          SHARD: ${{ inputs.shard }}
+        run: |
+          set -eu
+          test "$SHARD" = '00'
+          umask 077
+          mkdir "$RUNNER_TEMP/fe-4g"
+          python3 -m venv "$RUNNER_TEMP/fe-4g/venv"
+          "$RUNNER_TEMP/fe-4g/venv/bin/pip" install --no-cache-dir --only-binary=:all: zstandard==0.23.0
+          "$RUNNER_TEMP/fe-4g/venv/bin/python" sync/fe_4g_audit.py --self-test
+      - name: Read verified target asset only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 sync/fe_4g_fetch.py "$RUNNER_TEMP/fe-4g/input.zst"
+      - name: Aggregate only
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/fe-4g"
+          "$d/venv/bin/python" sync/fe_4g_audit.py --source "$d/input.zst" --shard 00 --state sync/state/final-edition.json --dims sync/fe_dims.json --out "$d/result.json"
+          printf '### FE 4G · candidate only\n```json\n' >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$d/result.json"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove private scratch
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe-4g"

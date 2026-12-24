@@ -197,7 +197,30 @@ def verify_pilot_layout(entries, keys, pack_name, pack_bytes):
     return expected, positives, zeros
 
 
+def full_layout(entries, keys, assets):
+    ends = {}
+    chosen = set(keys)
+    expected = positive = zero = 0
+    for k, row in entries.items():
+        pack, off, size = (row[x] for x in ('pack_name', 'offset', 'compressed_length'))
+        if (k != row['chart_key'] or type(off) is not int or type(size) is not int
+                or size <= 0 or off != ends.get(pack, 0)):
+            raise ValueError('BAD_FULL_LAYOUT')
+        ends[pack] = off + size
+        if k in chosen:
+            expected += size
+            positive += off > 0
+            zero += off == 0
+    if not positive or not zero or any(end != assets[p]['size'] for p, end in ends.items()):
+        raise ValueError('BAD_FULL_COVERAGE')
+    return expected, positive, zero
+
+
 def require_pilot(d):
+    return require_report(d, 'jiazi-00-jiazi.jsonl.zst', EXPECTED_INDEX_KEYS, 100)
+
+
+def require_report(d, asset, index_n, sample_n):
     """最后一道检查（来自附件 A3，未改动语义）。"""
     def check(condition, name):
         if not condition:
@@ -208,18 +231,18 @@ def require_pilot(d):
         check(type(x) is int and x == n, name)
 
     check(d.get('transport') == 'github_release_https', 'transport')
-    check(d.get('asset') == 'jiazi-00-jiazi.jsonl.zst', 'asset')
+    check(d.get('asset') == asset, 'asset')
     for key in ('source_digest_ok', 'remote_index_digest_ok',
                 'exact_sample_set', 'repeat_same_keys', 'nonzero_offset_ok'):
         check(d.get(key) is True, key)
-    count(d, 'index_unique_keys', EXPECTED_INDEX_KEYS)
-    count(d, 'source_compare_loaded', 100)
+    count(d, 'index_unique_keys', index_n)
+    count(d, 'source_compare_loaded', sample_n)
     count(d, 'error_count', 0)
     for phase in ('first', 'repeat'):
         r = d[phase]
         for key in ('requests', 'unique_keys', 'http_206_count',
                     'source_record_match', 'verified'):
-            count(r, key, 100)
+            count(r, key, sample_n)
         for key in ('http_200_count', 'error_count', 'local_frame_hits'):
             count(r, key, 0)
         check(type(r.get('expected_bytes')) is int and r['expected_bytes'] > 0,
@@ -241,7 +264,10 @@ def main(argv=None):
     ap.add_argument('--source-chunk', default='', help='源分片 .zst 本地路径（runner temp）')
     ap.add_argument('--expect-index-keys', type=int, default=EXPECTED_INDEX_KEYS)
     ap.add_argument('--out', default='')
+    ap.add_argument('--full', action='store_true')
     args = ap.parse_args(argv)
+    if args.full and args.expect_index_keys != 8640:
+        ap.error('full index must have 8640 keys')
 
     if not args.release_id:
         print('RELEASE_ID_REQUIRED: 草稿查询包必须按 release-id 访问', file=sys.stderr)
@@ -294,8 +320,8 @@ def main(argv=None):
 
     # 索引中的帧压缩长度（expected_bytes 的独立来源）；索引布局用附件给定校验。
     try:
-        expected_bytes, exp_pos, exp_zeros = verify_pilot_layout(
-            entries, keys, pack_name, assets[pack_name]['size'])
+        expected_bytes, exp_pos, exp_zeros = (full_layout(entries, keys, assets) if args.full
+            else verify_pilot_layout(entries, keys, pack_name, assets[pack_name]['size']))
     except (ValueError, KeyError) as e:
         print(f'PILOT_LAYOUT_FAIL: {type(e).__name__}: {e}')
         return 16
@@ -337,7 +363,7 @@ def main(argv=None):
                 t0 = time.perf_counter()
                 r = qc.query_chart(k, idx_url, resolver, store=store,
                                    auth_headers=_auth_headers(),
-                                   pack_size=assets[pack_name]['size'])
+                                   pack_size=assets[entries[k]['pack_name']]['size'])
                 lat.append((time.perf_counter() - t0) * 1000)
                 m = r['metrics']
                 byt.append(m.get('bytes_transferred', 0))
@@ -396,12 +422,11 @@ def main(argv=None):
     # 两轮实测：1 个零偏移 + 99 个正偏移，且实际通过键集合 == 抽样集合
     want = set(keys)
     layout_ok = all(
-        ph['verified_zero_offset'] == 1 and
-        ph['verified_positive_offset'] == len(keys) - 1 and
+        ph['verified_zero_offset'] == exp_zeros and
+        ph['verified_positive_offset'] == exp_pos and
         ph['verified_zero_offset'] + ph['verified_positive_offset'] == len(keys)
         for ph in (first, repeat))
-    nonzero_offset_ok = bool(layout_ok and exp_zeros == 1 and
-                             exp_pos == len(keys) - 1 and
+    nonzero_offset_ok = bool(layout_ok and
                              first_keys == want and repeat_keys == want)
     repeat_same_keys = bool(first_keys == repeat_keys == want)
 
@@ -429,7 +454,10 @@ def main(argv=None):
             f.write(text + '\n')
     print(text)
     try:
-        require_pilot(out)
+        if args.full:
+            require_report(out, args.asset, 8640, args.sample_n)
+        else:
+            require_pilot(out)
     except ValueError as e:
         print(f'PILOT_GATE_FAIL: {e}', file=sys.stderr)
         return 1

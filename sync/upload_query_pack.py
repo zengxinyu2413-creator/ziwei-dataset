@@ -26,6 +26,9 @@ ORIGINAL_RELEASE_IDS = {488800568}
 ALLOWED_SUFFIX = ('.pack', '.pack.idx')
 ALLOWED_PREFIX = ('query_index_', 'summary_')
 TAG_RE = re.compile(r'^query-pilot-[0-9a-z.\-]+$')
+# 全量派生草稿标签：query-full-<两位分片号>-<构建 SHA 前 12 位>
+# 精确匹配，且分片号必须与本次真实输入绑定的 --shard 一致（禁止泛化成任意 query-full-*）。
+FULL_TAG_RE = re.compile(r'^query-full-(\d{2})-([0-9a-f]{12})$')
 ALLOWED_JSON_KEYS = None  # placeholder to keep module-level constants together
 
 
@@ -177,15 +180,37 @@ def main(argv=None):
     ap.add_argument('--title', default='')
     ap.add_argument('--release-id', type=int, default=None,
                     help='复用已存在的查询草稿 release id（可选）')
+    ap.add_argument('--shard', default=None,
+                    help='两位分片号；全量标签必须与此绑定（试点可不传）')
     args = ap.parse_args(argv)
 
     if args.tag in ORIGINAL_TAGS:
         raise SystemExit(f'REFUSE: derived pack cannot target original tag: {args.tag}')
     if args.release_id in ORIGINAL_RELEASE_IDS:
         raise SystemExit(f'REFUSE: cannot upload into original draft release {args.release_id}')
-    if not TAG_RE.match(args.tag):
-        raise SystemExit('REFUSE: tag must be an independent query draft name '
-                         f'(query-pilot-*), got {args.tag!r}')
+    if TAG_RE.match(args.tag):
+        pass  # 试点标签：保持原有 query-pilot-* 语义不变
+    else:
+        m = FULL_TAG_RE.fullmatch(args.tag)
+        if not m:
+            raise SystemExit('REFUSE: tag must be an independent query draft name '
+                             '(query-pilot-*) or a bound full tag '
+                             '(query-full-<2位分片号>-<构建SHA前12位>), '
+                             f'got {args.tag!r}')
+        # 全量标签必须与真实输入绑定：分片号一致，且构建 SHA 与本次 checkouts 一致
+        tag_shard = m.group(1)
+        if args.shard != tag_shard or not re.fullmatch(r"[0-5][0-9]", tag_shard):
+            raise SystemExit('REFUSE: full tag shard mismatch: tag says '
+                             f'{tag_shard}, --shard says {args.shard!r}')
+        import subprocess as _sp
+        try:
+            head = _sp.check_output(['git', 'rev-parse', 'HEAD'],
+                                    text=True).strip()
+        except Exception as e:
+            raise SystemExit(f'REFUSE: cannot resolve HEAD for full-tag binding: {e}')
+        if head[:12] != m.group(2):
+            raise SystemExit('REFUSE: full tag build SHA mismatch: tag says '
+                             f'{m.group(2)}, HEAD says {head[:12]}')
 
     files = []
     for name in sorted(os.listdir(args.pack_dir)):
@@ -243,6 +268,9 @@ def main(argv=None):
         a = final.get(name)
         if a is None:
             raise SystemExit(f'VERIFY_FAIL missing after upload: {name}')
+        if (a.get('state') != 'uploaded' or a.get('size') != local[name]['size']
+                or a.get('digest') != 'sha256:' + local[name]['sha256']):
+            raise SystemExit(f'VERIFY_FAIL remote metadata mismatch: {name}')
         back[name] = {'id': a.get('id'), 'size': a.get('size'),
                       'state': a.get('state'), 'digest': a.get('digest')}
 

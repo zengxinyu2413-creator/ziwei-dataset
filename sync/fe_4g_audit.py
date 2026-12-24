@@ -54,28 +54,58 @@ def manifest(path, shard):
     return state['target_repo'], rows[shard], {s: min(g) for s, g in groups.items()}
 
 
-def b2(record):
+def palace_result(ps):
     """Structural candidate only. Require explicit native AND borrowed major lists."""
     try:
-        ps = record['palaces']
         wife, = [p for p in ps if p['name'] in ('夫妻', '夫妻宫')]
         opp, = [p for p in ps if p['name'] in ('官禄', '官禄宫')]
         a, b = wife['branch'], opp['branch']
         if not all(type(i) is int and 0 <= i < 12 for i in (a, b)) or (b-a)%12 != 6:
             return 'unknown'
-        own, native, borrowed = (wife['majorStars'], opp['majorStars'], wife['borrowedMajorStars'])
-        if not all(isinstance(v, list) and all(isinstance(s,str) and s for s in v) and len(set(v)) == len(v) for v in (own,native,borrowed)):
+        def stars(v):
+            return isinstance(v, list) and all(isinstance(s,str) and s.strip() for s in v) and len(set(v)) == len(v)
+        own, native = wife['majorStars'], opp['majorStars']
+        if not stars(own) or not stars(native):
             return 'unknown'
         if own or not native:
             return 'excluded'
-        if set(native) == set(borrowed):
-            return 'support'
-        return 'mixed' if set(native) & set(borrowed) else 'conflict'
+        borrowed = wife.get('borrowedMajorStars')
+        if not stars(borrowed):
+            return 'unknown'
+        if wife.get('borrowedFromBranch', b) != b:
+            return 'conflict'
+        return 'support' if set(native) == set(borrowed) else 'conflict'
     except (TypeError, KeyError, ValueError):
         return 'unknown'
 
 
-def inspect_record(rec, probe, dims, shard):
+def b2(record):
+    observations = []
+    if 'palaces' in record:
+        observations.append(palace_result(record['palaces']))
+    if isinstance(record.get('flow12'), list):
+        # Raw FE: native major list is not evidence of borrowing. Never construct
+        # borrowedMajorStars by copying the opposite palace's own list.
+        ps = [dict(name=p.get('palace'), branch=p.get('b'), majorStars=p.get('major'),
+                   borrowedMajorStars=p.get('borrowedMajorStars'))
+              for p in record['flow12'] if isinstance(p,dict)]
+        observations.append(palace_result(ps))
+    join = record.get('facts_bridge')
+    if isinstance(join, dict):
+        if not (join.get('ok') is True and isinstance(record.get('k'),str) and join.get('chart_key') == record['k']):
+            return 'unknown'
+        facts = join.get('facts')
+        if isinstance(facts,dict):
+            observations.append(palace_result(facts.get('palaces')))
+    known = set(observations) - {'unknown'}
+    if 'excluded' in known and len(known)>1:
+        return 'unknown'  # sources disagree on applicability
+    if known == {'support','conflict'}:
+        return 'mixed'
+    return next(iter(known), 'unknown')
+
+
+def inspect_record(rec, probe, dims, shard, groups=None, fixed_checks=None):
     rep = rv.validate_chart(rec, probe)
     require(rep['ok'])
     key = rep['key']
@@ -85,7 +115,13 @@ def inspect_record(rec, probe, dims, shard):
     require((rec['jz'],rec['lm'],rec['ld'],rec['h'],rec['g']) == (int(j),int(m),int(d),int(h),sex))
     natal = rv._natal_topics(rec, probe['natal_key'])
     require(set(natal) == dims)
+    result = b2(rec)
+    slot = ((int(m)-1)*30 + int(d)-1)*24 + int(h)*2 + (sex == 'female')
+    label = {2713:'F1',7032:'F2'}.get(slot)
     counts = {'natal':len(natal)}
+    if groups:
+        for theme, text in natal.items():
+            groups.add('natal',theme,text,result)
     for layer, field, allowed in [('daxian','step',range(12)), ('liunian','age',range(1,121))]:
         by_id = {}
         for _, item in rv._seq_items(rec[probe[layer+'_key']])[0]:
@@ -93,43 +129,95 @@ def inspect_record(rec, probe, dims, shard):
             ident = meta[field]
             require(type(ident) is int and ident not in by_id and set(body) == dims)
             by_id[ident] = len(body)
+            if groups:
+                for theme, text in body.items():
+                    groups.add(layer,theme,text,result)
         require(set(by_id) == set(allowed))
+        if label and fixed_checks is not None:
+            check = fixed_checks.setdefault(label, {'natal_topics':len(natal)})
+            check[layer] = dict(ids=len(by_id), topics_per_id=len(dims),
+                                out_of_order=list(by_id)!=list(allowed), validated_by=field)
         counts[layer] = sum(by_id[i] for i in allowed)
     require(sum(counts.values()) == rv.chart_segments(rec,probe) == rv.SEG_PER_CHART)
-    # Two fixed combinatorial lattice slots, not user birth inputs or row offsets.
-    slot = ((int(m)-1)*30 + int(d)-1)*24 + int(h)*2 + (sex == 'female')
-    return slot, counts, b2(rec)
+    return slot, counts, result
 
 
-def audit(a):
+from fe_4g_groups import DB_BYTES, private_groups
+
+
+from fe_4g_status import Progress
+
+
+def audit(a, progress=None):
+    progress = progress or Progress('SCRATCH')
+    progress.stage = 'SCRATCH'
+    with private_groups(a.source.parent) as groups:
+        return scan(a, groups, progress)
+
+
+def scan(a, groups, progress):
     start = time.monotonic()
+    progress.stage = 'MANIFEST'
     _, row, holdout = manifest(a.state, a.shard)
+    progress.stage = 'SOURCE_HASH'
     sha = digest(a.source)
     require(sha == row['target_sha256'] and a.source.stat().st_size == row['target_size'])
     dims = set(json.loads(a.dims.read_bytes()))
     require(len(dims) == 13 and dims == set(json.loads(DIMS.read_bytes())))
     seen, counts, results, fixed = set(), Counter(), Counter(), {}
     probe = None
+    checks, fields = {}, Counter()
+    progress.stage = 'DECOMPRESS'
     for line in rv.stream_lines_local(a.source):
+        progress.rows += 1
+        progress.bytes += len(line)
+        progress.stage = 'LIMIT'
+        require(time.monotonic()-start < 75*60 and progress.rows <= rv.EXPECT_CHARTS)
+        progress.stage = 'JSON'
         rec = json.loads(line)
+        progress.stage = 'SCHEMA'
         if probe is None:
             probe = rv.detect_schema(rec)
-        slot, layers, result = inspect_record(rec, probe, dims, a.shard)
+        for field in ('palaces','flow12','facts_bridge'):
+            fields[field] += int(field in rec)
+        flow = rec.get('flow12') or []
+        for field in ('major','borrowedMajorStars'):
+            fields['flow12_has_'+field] += int(any(isinstance(p,dict) and field in p for p in flow))
+        progress.stage = 'RECORD'
+        slot, layers, result = inspect_record(rec, probe, dims, a.shard, groups, checks)
+        progress.stage = 'DUPLICATE_SLOT'
         require(slot not in seen)
         seen.add(slot)
+        progress.validated += 1
+        progress.stage = 'DECOMPRESS'
         counts.update(layers)
         results[result] += 1
         if slot in (2713, 7032):
             fixed['F1' if slot == 2713 else 'F2'] = result
+    progress.stage = 'TOTALS'
     require(len(seen) == rv.EXPECT_CHARTS and sum(counts.values()) == rv.EXPECT_SEGMENTS and len(fixed)==2)
     version = subprocess.check_output(['git','-C',str(HERE),'rev-parse','HEAD'],text=True).strip()
     require(re.fullmatch('[0-9a-f]{40}',version))
     eligible = len(seen)-results['excluded']
     require(sum(results[k] for k in OUTCOMES)==eligible)
-    return dict(status='candidate_only', shard=a.shard, source_sha256=sha, state_sha256=digest(a.state), dims_sha256=digest(a.dims), commit=version, charts=len(seen), layers=dict(counts), segments=sum(counts.values()), validation_shards=holdout, fixed=fixed, b2=dict(total=len(seen),eligible=eligible,excluded=results['excluded'],withdrawn=results['conflict']+results['mixed'],**{k:results[k] for k in OUTCOMES}), elapsed_s=round(time.monotonic()-start,3), peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, source_disk_bytes=a.source.stat().st_blocks*512, free_disk_bytes=shutil.disk_usage(a.source.parent).free)
+    decided = results['support'] + results['conflict'] + results['mixed']
+    card = dict(rule_id='B2', kind='structural_candidate', automatic_approval=False,
+                location='natal.love / spouse vs opposite career native majors',
+                source='FE structured fields; keyed facts bridge only if present',
+                applicability='empty spouse opposite nonempty career, branches six apart',
+                exclusion='native spouse major or empty opposite',
+                counterexample='explicit borrowed set or source branch disagrees',
+                unknown_reason='missing, malformed, unbound or inconsistent facts',
+                total=len(seen), eligible=eligible, excluded=results['excluded'],
+                adjudicated=decided, withdrawn=results['conflict']+results['mixed'],
+                retained=results['support'], explicit_conflict_per_decided=results['conflict']/decided if decided else None, support_per_adjudicated=results['support']/decided if decided else None,
+                adjudicated_per_eligible=decided/eligible if eligible else None,
+                **{k:results[k] for k in OUTCOMES})
+    return dict(status='candidate_only', schema=fields, fixed_checks=checks, lexical=groups.report(), rows_read=progress.rows, grouping_limit_bytes=DB_BYTES, shard=a.shard, source_sha256=sha, state_sha256=digest(a.state), dims_sha256=digest(a.dims), commit=version, charts=len(seen), layers=dict(counts), segments=sum(counts.values()), validation_shards=holdout, fixed=fixed, b2=card, elapsed_s=round(time.monotonic()-start,3), peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, source_disk_bytes=a.source.stat().st_blocks*512, free_disk_bytes=shutil.disk_usage(a.source.parent).free)
 
 
-def main():
+def main(progress=None):
+    progress = progress or Progress('AUDIT_ENV')
     p = argparse.ArgumentParser()
     p.add_argument('--self-test',action='store_true')
     for name in ('source','state','dims','out'):
@@ -141,13 +229,15 @@ def main():
         return not unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromModule(test_fe_4g)).wasSuccessful()
     require(all((a.source,a.state,a.dims,a.out,a.shard)))
     require(sys.platform=='linux' and os.environ.get('GITHUB_ACTIONS')=='true')
-    data=json.dumps(audit(a),sort_keys=True,separators=(',',':'))
+    data=json.dumps(audit(a, progress),sort_keys=True,separators=(',',':'))
+    progress.stage = 'REPORT_WRITE'
     a.out.write_text(data+'\n')
     return 0
 
 
 if __name__=='__main__':
+    progress = Progress('AUDIT_ENV')
     try:
-        sys.exit(main())
+        sys.exit(main(progress))
     except Exception:
-        sys.exit('FE_4G_AUDIT_FAILED')
+        sys.exit(progress.message())

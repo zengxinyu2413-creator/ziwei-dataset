@@ -12,6 +12,11 @@ permissions:
   contents: read
 jobs:
   audit:
+    # Draft reads use the repo's existing draft-probe permission profile.
+    # Manual trusted main only; GET only. Never retry with alternate credentials.
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:

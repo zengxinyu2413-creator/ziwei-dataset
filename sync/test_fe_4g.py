@@ -43,7 +43,7 @@ class Audit(unittest.TestCase):
         w={'branch':8,'name':'夫妻','majorStars':[],'borrowedMajorStars':['A','B']}
         p={'branch':2,'name':'官禄','majorStars':['B','A']}
         r={'palaces':[p,w]}
-        for borrowed, want in [(['B','A'],'support'),(['B'],'mixed'),([],'conflict')]:
+        for borrowed, want in [(['B','A'],'support'),(['B'],'conflict'),([],'conflict')]:
             w['borrowedMajorStars']=borrowed
             self.assertEqual(a.b2(r),want)
         w['majorStars']=['C']; self.assertEqual(a.b2(r),'excluded')

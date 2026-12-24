@@ -30,6 +30,30 @@ def parse(s):
     key=(condition(m['cond']),subjects.get(m['who'],'implicit'),mods[modal or negmod[n]],verbs[m['v']],m['obj'],condition(m['except']) if m['except'] else ())
     return key,int(bool(n))
 
+# v1.1: a predicate can be embedded in an enumerated or coordinated FE
+# sentence. Keep both flanks as restrictive context; never promote an embedded
+# predicate to an unconditional chart rule. Only the first parsed clause votes.
+def scoped(s):
+    direct=parse(s)
+    if direct: return direct
+    parts=re.split(r'[，,；;：:]',s.strip())
+    for i,part in enumerate(parts):
+        a=parse(part)
+        if a:
+            key,neg=a
+            if len(parts)==1: continue
+            return ((('context_bound',tuple(parts[:i]),key[0]),*key[1:-1],('unresolved_scope',tuple(parts[i+1:]),key[-1])),neg)
+    # Explicit modal + predicate at the right edge of a subclause. Its left
+    # flank is not discarded or interpreted as an established chart fact.
+    for i,part in enumerate(parts):
+        m=re.search(r'(不会|不能|不宜|不易|容易|可能|往往|会)(得到|获得|遇到|出现|发生|增加|减少|改善|提升|避免|从事|有)([一-鿿]{1,22})$',part)
+        if not m or (m.start() and part[m.start()-1] in '不未无非难没否'): continue
+        a=parse(m[0]);
+        if a:
+            key,neg=a
+            return ((('context_bound',tuple(parts[:i]),part[:m.start()]),*key[1:-1],('unresolved_scope',tuple(parts[i+1:]))),neg)
+    return None
+
 def run(path):
     require(sys.platform=='linux' and os.getenv('GITHUB_ACTIONS')=='true' and os.environ['SHARD']=='00')
     _,row,_=manifest(HERE/'state/final-edition.json','00'); require(path.stat().st_size==row['target_size'] and digest(path)==row['target_sha256'])
@@ -52,9 +76,9 @@ def run(path):
                     require(isinstance(text,str));
                     for s in re.split(r'[。！？!?\n]+',text):
                         if not s.strip(): continue
-                        c['units']+=1; prop=parse(s)
+                        c['units']+=1; prop=scoped(s)
                         if prop is None: continue
-                        hit=True; key,neg=prop; c['parsed']+=1; c['negated']+=neg; c['conditional']+=key[0]!=('implicit_section',); c['exception']+=bool(key[-1]); templates[cell].add(prop); groups[cell,period,key].add(neg)
+                        hit=True; key,neg=prop; c['parsed']+=1; c['negated']+=neg; c['context_bound']+=key[0][0]=='context_bound'; c['conditional']+=key[0][0] not in ('implicit_section','context_bound'); c['exception']+=bool(key[-1]) and key[-1][0]!='unresolved_scope'; templates[cell].add(prop); groups[cell,period,key].add(neg)
                     c['covered_segments']+=hit
             for (cell,period,key),signs in groups.items():
                 label='mixed' if len(signs)>1 else ('negated_only' if 1 in signs else 'affirmed_only'); cells[cell][label]+=1

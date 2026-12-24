@@ -1,0 +1,36 @@
+name: FE 4G.2 semantic v1 bounded
+'on': workflow_dispatch
+permissions: {}
+concurrency:
+  group: fe-4g2-semantic-v1
+  cancel-in-progress: false
+jobs:
+  sample:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # existing draft GET profile; token available only to fetch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+      SHARD: '00'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Verify grammar and prepare scratch
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/g2"
+          python3 -m venv "$RUNNER_TEMP/g2/env"
+          "$RUNNER_TEMP/g2/env/bin/pip" install --no-cache-dir --only-binary=:all: zstandard==0.23.0
+          "$RUNNER_TEMP/g2/env/bin/python" sync/test_fe_4g2.py
+      - name: Read verified release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 sync/fe_4g_fetch.py "$RUNNER_TEMP/g2/input.zst"
+      - name: Semantic pilot then bounded disjoint extension
+        run: '"$RUNNER_TEMP/g2/env/bin/python" sync/fe_4g2.py "$RUNNER_TEMP/g2/input.zst"'
+      - if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/g2"

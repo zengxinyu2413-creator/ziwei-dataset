@@ -11,14 +11,21 @@ import query_reaudit as audit
 
 class Gates(unittest.TestCase):
     def test_job_must_be_exact_completed_success(self):
-        job = dict(id=159101818563, run_id=51483568488, run_attempt=1, head_sha=audit.SHA, name='start / full', status='completed', conclusion='success')
-        audit.ready('00', job)
+        job = dict(id=audit.batch()['02']['job'], run_id=51483568488, run_attempt=1, head_sha=audit.SHA, name='rest (02) / full', status='completed', conclusion='success')
+        audit.ready('02', job)
         for k, v in [('status','in_progress'), ('conclusion','skipped'), ('run_attempt',2), ('name','edge01 / full'), ('run_id',1)]:
             with self.assertRaises(ValueError):
-                audit.ready('00', {**job,k:v})
+                audit.ready('02', {**job,k:v})
+
+    def test_only_snapshot_candidates(self):
+        rows = audit.batch()
+        self.assertEqual(set(rows), {f'{i:02}' for i in range(2,30)})
+        for shard, frozen in rows.items():
+            self.assertIn('-'+shard+'-', frozen['source']['name'])
+            self.assertEqual(len(frozen['draft']['assets']), 3)
 
     def test_receipt_exact(self):
-        receipt = json.loads((audit.HERE/'state/query_4e3_ready.json').read_text())[0]
+        receipt = audit.batch()['02']['draft']
         live = dict(copy.deepcopy(receipt), draft=True)
         audit.bind(receipt,live)
         live['assets'][0]['id'] += 1

@@ -1,13 +1,6 @@
 name: query-reaudit-4e3
 'on':
   workflow_dispatch:
-    inputs:
-      mode:
-        description: '00 only, or 00 then the frozen ready pair 01 and 59'
-        type: choice
-        required: true
-        default: '00'
-        options: ['00', '00-then-ready']
 permissions: {}
 concurrency:
   group: query-reaudit-4e3
@@ -15,6 +8,11 @@ concurrency:
 jobs:
   verify:
     if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.event_name == 'workflow_dispatch' && github.run_attempt == '1'
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ['02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29']
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     permissions:
@@ -34,13 +32,13 @@ jobs:
           python3 -m venv "$d/venv"
           "$d/venv/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
           "$d/venv/bin/python" -B sync/test_query_reaudit.py
-      - name: Verify existing assets in order (stop on first non-pass)
+      - name: Verify one frozen ready shard
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ inputs.mode }}
+          SHARD: ${{ matrix.shard }}
         run: |
           umask 077
-          "$RUNNER_TEMP/query-4e3/venv/bin/python" -B sync/query_reaudit.py "$MODE"
+          "$RUNNER_TEMP/query-4e3/venv/bin/python" -B sync/query_reaudit.py "$SHARD"
       - name: Remove scratch
         if: always()
         run: rm -rf -- "${RUNNER_TEMP:?}/query-4e3"

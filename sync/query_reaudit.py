@@ -14,13 +14,20 @@ from fe_4g_fetch import API, CDN, get
 REPO = 'zengxinyu2413-creator/ziwei-dataset'
 BASE = '/repos/' + REPO
 SHA = '88ae5e1883616e34885d54123ae50ecea8f9ff7c'
-JOBS = {'00': (159101818563, 'start / full'), '01': (159109078501, 'edge01 / full'),
-        '59': (159109078459, 'edge59 / full')}
+BATCH_SHA = '8368f2c808fd66a39b0512e67e02d71f6454a42328d742cf11730f4d9ff08cf7'
+
+
+def batch():
+    data = (HERE/'state/query_4e3_batch.json').read_bytes()
+    require(hashlib.sha256(data).hexdigest() == BATCH_SHA)
+    return json.loads(data)
+
+
 VERIFIER = 'ada924c2a3f1d3f44412e93aa8f05d49416a3f3ae695734053b2ff11cc67b51f'
 
 
 def ready(shard, job):
-    require((job['id'], job['name']) == JOBS[shard] and job['head_sha'] == SHA
+    require((job['id'], job['name']) == (batch()[shard]['job'], f'rest ({shard}) / full') and job['head_sha'] == SHA
             and job['run_id'] == 51483568488 and job['run_attempt'] == 1
             and job['status'] == 'completed' and job['conclusion'] == 'success')
 
@@ -71,19 +78,26 @@ def audit(shard, root):
     verifier = HERE/'verify_full_shard.py'
     require(hashlib.sha256(verifier.read_bytes()).hexdigest() == VERIFIER)
     auth = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN']}
-    ready(shard, metadata('/actions/jobs/' + str(JOBS[shard][0]), auth))
+    frozen = batch()[shard]
+    ready(shard, metadata('/actions/jobs/' + str(frozen['job']), auth))
     repo, row, _ = manifest(HERE/'state/final-edition.json', shard)
     require(repo == REPO)
     name = row['filename']
     stem = name.split('.')[0]
-    tag = f'query-full-{shard}-{SHA[:12]}'
-    receipt, = [r for r in json.loads((HERE/'state/query_4e3_ready.json').read_bytes())
-                if r['tag_name'] == tag]
-    bind(receipt, metadata('/releases/' + str(receipt['id']), auth))
-    src = metadata('/releases/488800568', auth)
+    receipt = frozen['draft']
+    require(receipt['tag_name'] == f'query-full-{shard}-{SHA[:12]}')
+    def release(release_id):
+        endpoint = '/releases/' + str(release_id)
+        live = metadata(endpoint, auth)
+        assets = metadata(endpoint + '/assets?per_page=100', auth)
+        require(isinstance(assets, list) and len(assets) < 100)  # fail closed on overflow
+        return {**live, 'assets': assets}
+    bind(receipt, release(receipt['id']))
+    src = release(488800568)
     require(src['draft'] is True and src['id'] == 488800568 and src['tag_name'] == 'final-edition-original')
     source, = [a for a in src['assets'] if a['id'] == row['target_asset_id']]
-    require(source['name'] == name and source['size'] == row['target_size'] and
+    require(all(source[k] == v for k, v in frozen['source'].items()) and
+            source['name'] == name and source['size'] == row['target_size'] and
             source['state'] == 'uploaded' and source['digest'] == 'sha256:' + row['source_sha256'])
     with tempfile.TemporaryDirectory(dir=root, prefix='shard-') as scratch:
         d = Path(scratch)
@@ -101,10 +115,8 @@ if __name__ == '__main__':
     try:
         require(sys.platform == 'linux' and os.environ['GITHUB_ACTIONS'] == 'true'
                 and os.environ['GITHUB_REPOSITORY'] == REPO and os.environ['RUNNER_ENVIRONMENT'] == 'github-hosted')
-        mode = sys.argv[1]
-        require(mode in ('00', '00-then-ready'))
-        for shard in (('00',) if mode == '00' else ('00', '01', '59')):
-            print('CHECK shard=' + shard, flush=True)
-            audit(shard, Path(os.environ['RUNNER_TEMP'])/'query-4e3')
+        shard = sys.argv[1]
+        require(shard in batch())
+        audit(shard, Path(os.environ['RUNNER_TEMP'])/'query-4e3')
     except Exception:
         sys.exit('AUDIT_NOT_VERIFIED (gate, read or verifier failure; no data emitted)')

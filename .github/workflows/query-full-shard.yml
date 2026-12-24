@@ -96,6 +96,7 @@ jobs:
           python3 sync/test_stage7_wiring.py
           python3 sync/test_full_wiring.py
           python3 sync/test_full_shard.py
+          python3 sync/test_main_e2e.py
 
       - name: Stage 2 — download source shard into runner temp (cloud only)
         run: |
@@ -174,6 +175,7 @@ jobs:
           python3 sync/bench_remote_range.py --repo "$REPO" --tag "$QUERY_TAG" \
             --full --expect-index-keys 8640 --release-id "$RID" --asset "$ASSET" --sample-n "$SAMPLE_N" \
             --source-chunk "$RUNNER_TEMP/$ASSET" \
+            --receipt "$RUNNER_TEMP/stage6.json" \
             --out "sync/bench/bench_remote_${ASSET}.json"
 
       - name: Accept full shard from measured evidence

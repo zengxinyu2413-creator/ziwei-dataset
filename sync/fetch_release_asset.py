@@ -11,6 +11,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from github_request import github_request
 
 
 class _NoAuthCrossHost(urllib.request.HTTPRedirectHandler):
@@ -42,7 +43,7 @@ def _api_get(url, accept='application/vnd.github+json'):
     t = _tok()
     if t:
         h['Authorization'] = 'Bearer ' + t
-    return json.load(_OPENER.open(urllib.request.Request(url, headers=h), timeout=60))
+    return json.load(_OPENER.open(github_request(url, headers=h), timeout=60))
 
 
 def _find_release(repo, tag, release_id=None):
@@ -70,10 +71,19 @@ def resolve_asset_url(repo, tag, asset_name, release_id=None):
     """返回 (api_asset_url, size, asset_id)。草稿资产必须带
     Accept: application/octet-stream 且带 Authorization 访问 asset API URL。"""
     rel = _find_release(repo, tag, release_id=release_id)
-    for a in rel.get('assets', []):
-        if a.get('name') == asset_name:
-            return (a.get('url') or a.get('browser_download_url'),
-                    a.get('size'), a.get('id'))
+    rid = rel['id']
+    if rel['tag_name'] != tag or release_id and rid != release_id:
+        raise ValueError('source release mismatch')
+    page = 1
+    while True:
+        assets = _api_get(f'https://api.github.com/repos/{repo}/releases/{rid}/assets?per_page=100&page={page}')
+        for a in assets:
+            if a.get('name') == asset_name:
+                if a['url'] != f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}":
+                    raise ValueError('source asset URL mismatch')
+                return a['url'], a['size'], a['id']
+        if len(assets) < 100: break
+        page += 1
     raise SystemExit(f'asset not found: {asset_name}')
 
 
@@ -104,7 +114,7 @@ def main(argv=None):
     t = _tok()
     if t:
         h['Authorization'] = 'Bearer ' + t
-    req = urllib.request.Request(url, headers=h)
+    req = github_request(url, headers=h)
     with _OPENER.open(req, timeout=3600) as r, open(out + '.part', 'wb') as f:
         while True:
             b = r.read(1 << 20)

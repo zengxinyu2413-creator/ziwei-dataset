@@ -16,6 +16,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from github_request import github_request
 
 
 API_HOST = 'api.github.com'
@@ -52,14 +53,14 @@ def _release(repo, tag, release_id=None):
     if release_id:
         api = f'https://api.github.com/repos/{repo}/releases/{release_id}'
         return json.load(urllib.request.urlopen(
-            urllib.request.Request(api, headers=_gh_headers()), timeout=60))
+            github_request(api, headers=_gh_headers()), timeout=60))
     try:
         api = f'https://api.github.com/repos/{repo}/releases/tags/{tag}'
         return json.load(urllib.request.urlopen(
-            urllib.request.Request(api, headers=_gh_headers()), timeout=60))
+            github_request(api, headers=_gh_headers()), timeout=60))
     except Exception:
         pass
-    for rel in json.load(urllib.request.urlopen(urllib.request.Request(
+    for rel in json.load(urllib.request.urlopen(github_request(
             f'https://api.github.com/repos/{repo}/releases?per_page=100',
             headers=_gh_headers()), timeout=60)) or []:
         if rel.get('tag_name') == tag:
@@ -107,7 +108,7 @@ def main(argv=None):
     hdrs_req = {'Range': f'bytes=0-{args.nbytes - 1}',
                 'User-Agent': 'ziwei-query-pilot/1.0'}
     # asset API 需要 Authorization + Accept: octet-stream；公开 URL 无需令牌
-    if 'api.github.com' in urllib.parse.urlsplit(url).netloc:
+    if urllib.parse.urlsplit(url)[:2] == ('https', 'api.github.com'):
         hdrs_req.update(_gh_headers())
         hdrs_req['Accept'] = 'application/octet-stream'
         hdrs_req.pop('X-GitHub-Api-Version', None)
@@ -115,13 +116,13 @@ def main(argv=None):
     opener = urllib.request.build_opener(_StripAuthOnCrossHostRedirect())
     t0 = time.time()
     try:
-        resp = opener.open(urllib.request.Request(url, headers=hdrs_req), timeout=120)
+        resp = opener.open(github_request(url, headers=hdrs_req), timeout=120)
     except urllib.error.HTTPError as e:
         resp = e
     status = resp.status
     hdrs = {k.lower(): v for k, v in resp.headers.items()}
     body = b''
-    if status in (200, 206):
+    if status == 206:
         body = resp.read(args.nbytes)   # 只读 nbytes，即便 200 也只读这么点
     try:
         resp.close()

@@ -8,7 +8,12 @@ def sha(data):
 
 class Wiring(unittest.TestCase):
     def test_main(self):
-        stem = 'jiazi-08-test'
+        manifest = json.loads((pathlib.Path(__file__).parent/'state/final-edition.json').read_text())['assets']
+        for shard,n in [('00',100),('01',10),('08',5),('09',5),('59',10)]:
+            name, = [name for name in manifest if name.startswith('jiazi-'+shard+'-')]
+            with self.subTest(shard=shard): self.exercise(name.split('.')[0], n)
+
+    def exercise(self,stem,n_samples):
         pack = stem + '.query.v1.pack'
         idx = 'query_index_' + stem + '.jsonl'
         lines, records, sizes, offset = [], {}, {}, 0
@@ -38,7 +43,7 @@ class Wiring(unittest.TestCase):
                 calls = []
                 def read(k, *_args, **_kw):
                     calls.append(k)
-                    digest = '0'*64 if bad and len(calls) == 6 else records[k]
+                    digest = '0'*64 if bad and len(calls) == n_samples+1 else records[k]
                     return {'metrics': dict(http_status=206, bytes_transferred=sizes[k],
                             local_frame_hits=0, raw_record_sha256=digest, decompress_sec=0)}
                 def lookup(_path, wanted):
@@ -54,20 +59,20 @@ class Wiring(unittest.TestCase):
                     use(contextlib.redirect_stdout(io.StringIO()))
                     err = use(contextlib.redirect_stderr(io.StringIO()))
                     rc = b.main(['--repo','test/fixture','--tag','test','--release-id','17',
-                        '--asset',src.name,'--sample-n','5','--full','--expect-index-keys','8640','--source-chunk',str(src),'--out',str(out)])
+                        '--asset',src.name,'--sample-n',str(n_samples),'--full','--expect-index-keys','8640','--source-chunk',str(src),'--out',str(out)])
                 r = json.loads(out.read_text())
-                self.assertEqual(len(calls), 10)
-                self.assertEqual(len(set(calls[:5])), 5)
-                self.assertEqual(set(calls[:5]), set(calls[5:]))
-                self.assertTrue({'synthetic-0000','synthetic-4320','synthetic-8639'} <= set(calls[:5]))
+                self.assertEqual(len(calls), 2*n_samples)
+                self.assertEqual(len(set(calls[:n_samples])), n_samples)
+                self.assertEqual(set(calls[:n_samples]), set(calls[n_samples:]))
+                self.assertTrue({'synthetic-0000','synthetic-4320','synthetic-8639'} <= set(calls[:n_samples]))
                 for p in ('first','repeat'):
                     x = r[p]
-                    expected = sum(sizes[k] for k in calls[:5])
-                    self.assertEqual(x['http_206_count'], 5)
+                    expected = sum(sizes[k] for k in calls[:n_samples])
+                    self.assertEqual(x['http_206_count'], n_samples)
                     self.assertEqual((x['expected_bytes'], x['bytes_received']), (expected, expected))
-                    self.assertEqual(x['verified'], 4 if bad and p == 'repeat' else 5)
+                    self.assertEqual(x['verified'], n_samples-int(bad and p == 'repeat'))
                     if not bad:
-                        self.assertEqual((x['verified_zero_offset'],x['verified_positive_offset']), (1,4))
+                        self.assertEqual((x['verified_zero_offset'],x['verified_positive_offset']), (1,n_samples-1))
                 if bad:
                     self.assertNotEqual(rc, 0)
                     self.assertIs(r['repeat_same_keys'], False)

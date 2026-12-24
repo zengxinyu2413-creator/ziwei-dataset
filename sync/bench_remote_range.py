@@ -22,6 +22,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from github_request import github_request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -63,7 +64,7 @@ def _api_json(url):
     if tok:
         h['Authorization'] = 'Bearer ' + tok
     return json.load(urllib.request.urlopen(
-        urllib.request.Request(url, headers=h), timeout=60))
+        github_request(url, headers=h), timeout=60))
 
 
 def _release(repo, tag, release_id=None):
@@ -83,7 +84,17 @@ def _assets(repo, tag, release_id=None):
     rel = _release(repo, tag, release_id)
     if not rel:
         raise ValueError('release not found')
-    return {a['name']: a for a in rel.get('assets', []) or []}
+    if rel['tag_name'] != tag or rel['draft'] is not True or rel['id'] != release_id:
+        raise ValueError('draft identity mismatch')
+    assets = {}; page = 1
+    while True:
+        batch = _api_json(f'https://api.github.com/repos/{repo}/releases/{release_id}/assets?per_page=100&page={page}')
+        for a in batch:
+            if a['name'] in assets or a['url'] != f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}":
+                raise ValueError('asset identity mismatch')
+            assets[a['name']] = a
+        if len(batch) < 100: return assets
+        page += 1
 
 
 def _asset_url(assets, name):
@@ -149,7 +160,7 @@ def _load_source_record_sha(chunk_path, want_keys):
     return out
 
 
-def _pick_keys(all_keys, sample_n, seed):
+def _pick_keys(all_keys, sample_n, seed, entries=None):
     """固定种子，按源顺序含首、中、末及另 97 个不重复键。"""
     n = len(all_keys)
     if sample_n > n:
@@ -157,6 +168,16 @@ def _pick_keys(all_keys, sample_n, seed):
     if sample_n < 3:
         raise ValueError(f'SAMPLE_TOO_SMALL: sample_n={sample_n}')
     picks = {0, n // 2, n - 1}
+    if entries is not None:
+        groups = {}
+        for i,key in enumerate(all_keys):
+            groups.setdefault(entries[key]['pack_name'], []).append(i)
+        picks = set()
+        for group in groups.values():
+            group.sort(key=lambda i: entries[all_keys[i]]['offset'])
+            picks.update((group[0], group[len(group)//2], group[-1]))
+        if len(picks) > sample_n:
+            raise ValueError('insufficient samples for per-pack boundaries')
     # 按位置（不是按键值）排除已选，避免重复键或 O(n^2) index 查找
     pool = [i for i in range(n) if i not in picks]
     need = sample_n - len(picks)
@@ -265,6 +286,7 @@ def main(argv=None):
     ap.add_argument('--expect-index-keys', type=int, default=EXPECTED_INDEX_KEYS)
     ap.add_argument('--out', default='')
     ap.add_argument('--full', action='store_true')
+    ap.add_argument('--receipt')
     args = ap.parse_args(argv)
     if args.full and args.expect_index_keys != 8640:
         ap.error('full index must have 8640 keys')
@@ -278,6 +300,12 @@ def main(argv=None):
     pack_name = f'{stem}.query.v1.pack'
 
     assets = _assets(args.repo, args.tag, release_id=args.release_id)
+    if args.receipt:
+        with open(args.receipt) as f: receipt = json.load(f)
+        actual = {name:{k:a[k] for k in ('id','size','digest','state')} for name,a in assets.items()}
+        if (receipt['release_id'] != args.release_id or receipt['tag'] != args.tag or
+                receipt['assets'] != actual or receipt['draft'] is not True):
+            raise ValueError('remote assets changed since upload')
     if idx_name not in assets:
         print('INDEX_NOT_PUBLISHED:', idx_name, 'in', args.tag)
         return 12
@@ -299,7 +327,7 @@ def main(argv=None):
         print(f'SAMPLE_N_TOO_LARGE: {args.sample_n} > {len(all_keys)}')
         return 16
 
-    keys = _pick_keys(all_keys, args.sample_n, args.seed)
+    keys = _pick_keys(all_keys, args.sample_n, args.seed, entries if args.full else None)
     if len(set(keys)) != args.sample_n:
         print(f'SAMPLE_NOT_UNIQUE: {len(set(keys))} != {args.sample_n}')
         return 16
@@ -366,6 +394,9 @@ def main(argv=None):
                                    pack_size=assets[entries[k]['pack_name']]['size'])
                 lat.append((time.perf_counter() - t0) * 1000)
                 m = r['metrics']
+                if (m.get('bytes_transferred') != entries[k]['compressed_length'] or
+                        m.get('fallback') or m.get('local_frame_hits')):
+                    raise ValueError('not an exact remote frame')
                 byt.append(m.get('bytes_transferred', 0))
                 dec.append(m.get('decompress_sec', 0) * 1000)
                 got = r['metrics'].get('raw_record_sha256')

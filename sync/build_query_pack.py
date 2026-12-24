@@ -201,7 +201,7 @@ def build(src, pack_dir, pack_name, source_version, source_asset,
             frame_len = len(frame)
 
             if chart_key in seen_keys:
-                raise RuntimeError(f'duplicate chart_key: {chart_key}')
+                raise RuntimeError(f'duplicate chart_key at row {n_records}')
             seen_keys.add(chart_key)
 
             pack.write(frame)

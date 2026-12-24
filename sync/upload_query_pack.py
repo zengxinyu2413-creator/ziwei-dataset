@@ -20,6 +20,7 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+from github_request import github_request
 
 ORIGINAL_TAGS = {'final-edition-original'}
 ORIGINAL_RELEASE_IDS = {488800568}
@@ -111,7 +112,7 @@ def _upload_one(repo, rel_id, path, upload_url=None):
     """
     name = os.path.basename(path)
     size = os.path.getsize(path)
-    sha = _sha256(path)
+
     if upload_url:
         url = upload_url.split('{', 1)[0]
     else:
@@ -121,6 +122,8 @@ def _upload_one(repo, rel_id, path, upload_url=None):
         raise SystemExit(f'REFUSE: upload url must be https, got {sp.scheme!r}')
     if sp.hostname != 'uploads.github.com':
         raise SystemExit(f'REFUSE: untrusted upload host {sp.hostname!r}')
+    if url != f'https://uploads.github.com/repos/{repo}/releases/{rel_id}/assets':
+        raise SystemExit('REFUSE: unexpected upload target')
     url = url + '?name=' + urllib.parse.quote(name, safe='')
     hdr = {'Content-Type': 'application/octet-stream',
            'Content-Length': str(size),
@@ -131,14 +134,11 @@ def _upload_one(repo, rel_id, path, upload_url=None):
     if not tok:
         raise SystemExit('UPLOAD_FAIL: no GitHub token in env')
     hdr['Authorization'] = 'Bearer ' + tok
-    with open(path, 'rb') as f:
-        data = f.read()
-    if hashlib.sha256(data).hexdigest() != sha:
-        raise SystemExit(f'UPLOAD_FAIL: file changed during read: {name}')
-    req = urllib.request.Request(url, data=data, headers=hdr, method='POST')
     try:
-        with urllib.request.urlopen(req, timeout=1800) as resp:
-            body = resp.read().decode('utf-8')
+        with open(path, 'rb') as stream:
+            req = github_request(url, data=stream, headers=hdr, method='POST')
+            with urllib.request.urlopen(req, timeout=1800) as resp:
+                body = resp.read().decode('utf-8')
     except Exception as e:
         raise SystemExit(f'UPLOAD_FAIL {name}: {type(e).__name__}')
     try:
@@ -148,8 +148,17 @@ def _upload_one(repo, rel_id, path, upload_url=None):
 
 
 def _assets_of(repo, rel_id):
-    rel = _api_get_json(repo, f'releases/{rel_id}')
-    return {a.get('name'): a for a in rel.get('assets', [])}
+    out = {}
+    page = 1
+    while True:
+        assets = _api_get_json(repo, f'releases/{rel_id}/assets?per_page=100&page={page}')
+        for a in assets:
+            if a['name'] in out:
+                raise SystemExit('REFUSE: duplicate asset')
+            out[a['name']] = a
+        if len(assets) < 100:
+            return out
+        page += 1
 
 
 def _verify_draft_identity(repo, rel_id, tag):
@@ -166,8 +175,8 @@ def _verify_draft_identity(repo, rel_id, tag):
     if rel.get('tag_name') in ORIGINAL_TAGS:
         raise SystemExit(f'REFUSE: original tag {rel.get("tag_name")!r}')
     # owner/repo 必须与 --repo 一致
-    sp = urllib.parse.urlsplit(rel.get('url', ''))
-    if sp.netloc != 'api.github.com':
+
+    if rel.get('url') != f'https://api.github.com/repos/{repo}/releases/{rel_id}':
         raise SystemExit('REFUSE: unexpected release API host')
     return rel
 
@@ -223,7 +232,8 @@ def main(argv=None):
     local = {os.path.basename(p): {'size': os.path.getsize(p), 'sha256': _sha256(p)}
              for p in files}
 
-    rel = _ensure_draft(args.repo, args.tag, args.title)
+    rel = (_verify_draft_identity(args.repo, args.release_id, args.tag) if args.release_id
+           else _ensure_draft(args.repo, args.tag, args.title))
     rel_id = rel.get('id')
     if not isinstance(rel_id, int) or rel_id <= 0:
         raise SystemExit(f'REFUSE: release_id must be positive int, got {rel_id!r}')
@@ -233,6 +243,9 @@ def main(argv=None):
     upload_url = rel.get('upload_url') or ''
 
     existing = _assets_of(args.repo, rel_id)
+    ids = {}
+    if existing and set(existing) != set(local):
+        raise SystemExit('REFUSE: existing draft inventory differs')
     uploaded, reused, conflicts = [], [], []
     for name, meta in local.items():
         cur = existing.get(name)
@@ -242,6 +255,7 @@ def main(argv=None):
             same = (cur_size == meta['size']
                     and (cur_digest == meta['sha256'] if cur_digest else False))
             if same:
+                ids[name] = cur.get('id')
                 reused.append(name)
                 continue
             conflicts.append({'name': name, 'existing_size': cur_size,
@@ -251,6 +265,9 @@ def main(argv=None):
         res = _upload_one(args.repo, rel_id, os.path.join(args.pack_dir, name),
                           upload_url=upload_url)
         uploaded.append(name)
+        ids[name] = res.get('id')
+        if res.get('name') != name or res.get('digest') != 'sha256:' + meta['sha256']:
+            raise SystemExit('VERIFY_FAIL upload receipt')
         if (res.get('size') != meta['size']):
             raise SystemExit(f'VERIFY_FAIL size mismatch for {name}: '
                              f'{res.get("size")} != {meta["size"]}')
@@ -263,12 +280,16 @@ def main(argv=None):
 
     # 按 id 回读最终结果
     final = _assets_of(args.repo, rel_id)
+    _verify_draft_identity(args.repo, rel_id, args.tag)
+    if set(final) != set(local) or len(set(ids.values())) != len(local):
+        raise SystemExit('VERIFY_FAIL inventory mismatch')
     back = {}
     for name in local:
         a = final.get(name)
         if a is None:
             raise SystemExit(f'VERIFY_FAIL missing after upload: {name}')
-        if (a.get('state') != 'uploaded' or a.get('size') != local[name]['size']
+        if (type(ids[name]) is not int or ids[name] <= 0 or a.get('id') != ids[name]
+                or a.get('state') != 'uploaded' or a.get('size') != local[name]['size']
                 or a.get('digest') != 'sha256:' + local[name]['sha256']):
             raise SystemExit(f'VERIFY_FAIL remote metadata mismatch: {name}')
         back[name] = {'id': a.get('id'), 'size': a.get('size'),

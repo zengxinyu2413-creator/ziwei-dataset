@@ -59,6 +59,46 @@ def _count_ok(records):
 
 
 class MainE2E(unittest.TestCase):
+    def test_multi_pack_sampling(self):
+        import bench_remote_range as b
+        entries = {i:{'pack_name':i%2, 'offset':i//2} for i in range(16)}
+        self.assertEqual(set(b._pick_keys(list(entries),6,42,entries)), {0,1,8,9,14,15})
+        with self.assertRaises(ValueError): b._pick_keys(list(entries),5,42,entries)
+
+    def test_token_first_hop_only(self):
+        from github_request import github_request
+        from urllib.request import HTTPRedirectHandler
+        headers = {'Authorization':'synthetic'}
+        req = github_request('https://api.github.com/repos/test/fixture',headers=headers)
+        redirected = HTTPRedirectHandler().redirect_request(req,None,302,'',{},'https://example.org/file')
+        self.assertIsNone(redirected.get_header('Authorization'))
+        with self.assertRaises(ValueError): github_request('https://example.org/api.github.com',headers=headers)
+
+    def test_five_manifest_shards(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        import build_query_pack as builder
+        manifest = json.loads((Path(HERE)/'state/final-edition.json').read_text())['assets']
+        for shard in ('00','01','08','09','59'):
+            with self.subTest(shard=shard), tempfile.TemporaryDirectory() as d, patch.multiple(
+                    rv, EXPECT_CHARTS=2, EXPECT_SEGMENTS=2*rv.SEG_PER_CHART):
+                name, = [n for n in manifest if n.startswith('jiazi-'+shard+'-')]
+                src = os.path.join(d,name)
+                _write_zst(src, [_chart('s1','x'), _chart('s2','y')], frames=2)
+                pack = name.split('.')[0]+'.query.v1.pack'
+                builder.build(src,d,pack,'final-edition-original',name)
+                args = ['--asset',name,'--shard',shard,'--pack-dir',d,'--src',src,'--out',d+'/out']
+                self.assertEqual(vfs.main(args),0)
+                idx = Path(vfs.index_path_for(d,name)); original = idx.read_text()
+                for field, value in [('chart_key','other'),('record_sha256','0'*64),
+                                     ('compressed_length',-1),('offset',1),('source_asset','wrong')]:
+                    rows = list(map(json.loads,original.splitlines())); rows[-1][field]=value
+                    idx.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                    self.assertNotEqual(vfs.main(args),0)
+                idx.write_text(original)
+                with open(os.path.join(d,pack),'ab') as f: f.write(b'x')
+                self.assertNotEqual(vfs.main(args),0)
+
     def test_real_zstd_stream_segments_and_keys(self):
         """真实 zstd 字节流：chart_segments 必须等于 SEG_PER_CHART。"""
         recs = [_chart('k%05d' % i, 't%d' % i) for i in range(3)]

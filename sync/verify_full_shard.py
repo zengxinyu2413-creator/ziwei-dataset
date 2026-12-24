@@ -11,6 +11,10 @@
   - 偏移无重叠、不越界、键唯一
 """
 import argparse
+import hashlib
+import re
+from pathlib import Path
+import zstandard as zstd
 import json
 import os
 import sys
@@ -27,7 +31,7 @@ def index_path_for(pack_dir, source_asset):
     return os.path.join(pack_dir, 'query_index_%s.jsonl' % stem)
 
 
-def check_index(idx_path, pack_dir):
+def check_index(idx_path, pack_dir, bindings=None):
     rows = []
     with open(idx_path, 'r', encoding='utf-8') as f:
         for ln, line in enumerate(f, 1):
@@ -41,12 +45,18 @@ def check_index(idx_path, pack_dir):
     if len(set(keys)) != len(keys):
         raise ValueError('duplicate chart_key in index')
     packs = sorted({r['pack_name'] for r in rows})
+    if set(packs) != {p.name for p in Path(pack_dir).glob('*.pack')}:
+        raise ValueError('unindexed or missing pack')
     sizes = {}
     for p in packs:
+        if not isinstance(p, str) or os.path.basename(p) != p or not p.endswith('.pack'):
+            raise ValueError('invalid pack name')
         fp = os.path.join(pack_dir, p)
         if not os.path.exists(fp):
             raise ValueError('pack missing: %s' % p)
         sizes[p] = os.path.getsize(fp)
+        if not 0 < sizes[p] < 2**31:
+            raise ValueError('invalid pack size')
     by_pack = {}
     for r in rows:
         by_pack.setdefault(r['pack_name'], []).append(r)
@@ -58,11 +68,25 @@ def check_index(idx_path, pack_dir):
             raise ValueError('pack %s first frame offset %d != 0' % (p, rs[0]['offset']))
         prev_end = 0
         for x in rs:
-            if x['offset'] < prev_end:
+            if (type(x['offset']) is not int or type(x['compressed_length']) is not int
+                    or x['compressed_length'] <= 0 or x['offset'] != prev_end):
                 raise ValueError('overlapping offsets in %s' % p)
             if x['offset'] + x['compressed_length'] > sizes[p]:
                 raise ValueError('frame out of pack bounds in %s' % p)
             prev_end = x['offset'] + x['compressed_length']
+        if prev_end != sizes[p]:
+            raise ValueError('unindexed pack tail')
+        if bindings is not None:
+            with open(os.path.join(pack_dir, p), 'rb') as f:
+                for row in rs:
+                    frame = f.read(row['compressed_length'])
+                    if hashlib.sha256(frame).hexdigest() != row['compressed_sha256']:
+                        raise ValueError('compressed digest mismatch')
+                    raw = zstd.ZstdDecompressor().decompress(frame, allow_extra_data=False)
+                    digest = hashlib.sha256(raw).hexdigest()
+                    if digest != row['record_sha256'] or len(raw) != row['uncompressed_length']:
+                        raise ValueError('record digest or length mismatch')
+                    bindings[row['chart_key']] = (digest, row['source_asset'], row['source_sha256'])
     return {'rows': len(rows), 'unique_keys': len(set(keys)), 'packs': packs,
             'pack_bytes': sizes, 'first_frame_zero_offset_ok': first_ok,
             'total_compressed_bytes': sum(r['compressed_length'] for r in rows)}
@@ -77,10 +101,15 @@ def main(argv=None):
     ap.add_argument('--out', required=True)
     a = ap.parse_args(argv)
     try:
-        if not a.asset.startswith('jiazi-%s-' % a.shard):
+        manifest = json.loads((Path(HERE)/'state/final-edition.json').read_text())['assets']
+        if not re.fullmatch('[0-5][0-9]', a.shard) or [name for name in manifest if
+                re.fullmatch(f'jiazi-{a.shard}-[a-z]+[.]jsonl[.]zst', name)] != [a.asset] or manifest[a.asset]['filename'] != a.asset:
             raise ValueError('asset/shard mismatch')
         idx = index_path_for(a.pack_dir, a.asset)
-        idxr = check_index(idx, a.pack_dir)
+        bindings = {}
+        idxr = check_index(idx, a.pack_dir, bindings)
+        with open(a.src, 'rb') as f:
+            source_digest = hashlib.file_digest(f, 'sha256').hexdigest()
 
         # 逐条流式校验命盘结构（读本地已校验原始分片，到 EOF）
         it = rv.stream_lines_local(a.src)
@@ -106,6 +135,8 @@ def main(argv=None):
             if not isinstance(key, str) or not key or key in keys:
                 raise ValueError(f'BAD_KEY at {line_no}')
             keys.add(key)
+            if bindings.pop(key, None) != (hashlib.sha256(line).hexdigest(), a.asset, source_digest):
+                raise ValueError('source/index binding mismatch')
             segments = rv.chart_segments(rec, probe)
             if segments != rv.SEG_PER_CHART:
                 raise ValueError(f'BAD_SEGMENTS at {line_no}: {segments}')
@@ -126,7 +157,7 @@ def main(argv=None):
             'segments_per_chart': rv.SEG_PER_CHART,
             'structure_ok': True,
             'index': idxr,
-            'index_unique_keys_match': idxr['unique_keys'] == n,
+            'index_unique_keys_match': not bindings and idxr['unique_keys'] == n,
         }
         if not out['index_unique_keys_match']:
             raise ValueError('index keys %d != charts %d' % (idxr['unique_keys'], n))

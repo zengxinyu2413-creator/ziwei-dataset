@@ -48,6 +48,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from github_request import github_request
 
 import zstandard as zstd
 
@@ -145,7 +146,7 @@ def http_range_get(url, start, end, headers=None, timeout=DEFAULT_TIMEOUT,
         return _file_range_get(url, start, end)
 
     opener = urllib.request.build_opener(_NoRedirectAuth())
-    req = urllib.request.Request(url, headers=h, method='GET')
+    req = github_request(url, headers=h, method='GET')
     hops = []
     try:
         resp = opener.open(req, timeout=timeout)
@@ -327,10 +328,10 @@ class IndexStore:
         self._downloads += 1
         h = {}
         tok = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
-        if tok and 'api.github.com' in url:
+        if tok and urllib.parse.urlsplit(url)[:2] == ('https', 'api.github.com'):
             h['Authorization'] = 'Bearer ' + tok
         opener = urllib.request.build_opener(_NoRedirectAuth())
-        req = urllib.request.Request(url, headers={**h,
+        req = github_request(url, headers={**h,
             'Accept': 'application/octet-stream',
             'User-Agent': 'ziwei-query-chart/1.0'})
         try:
@@ -447,6 +448,8 @@ def fetch_frame(index_entry, url_resolver, source_version_expected=None,
     metrics = {
         'http_status': status,
         'bytes_transferred': len(body),
+        'local_frame_hits': int(_is_file(pack_url) or bool(meta.get('local_frame_hits'))),
+        'fallback': bool(meta.get('fallback')),
         'compressed_length': clen,
         'uncompressed_length': len(decompressed),
         'net_sec': round(t_net, 6),
@@ -524,7 +527,7 @@ def resolve_release_asset_url(repo, tag, asset_name, token=None):
            'User-Agent': 'ziwei-query-chart/1.0'}
     if tok:
         hdr['Authorization'] = 'Bearer ' + tok
-    req = urllib.request.Request(api, headers=hdr)
+    req = github_request(api, headers=hdr)
     with urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT) as r:
         rel = json.load(r)
     for a in rel.get('assets', []):

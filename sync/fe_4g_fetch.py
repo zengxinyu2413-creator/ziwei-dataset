@@ -44,7 +44,7 @@ def fetch(path, progress=None):
     require(sys.platform == 'linux' and os.environ.get('GITHUB_ACTIONS') == 'true'
             and path.resolve().is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve()))
     progress.stage = 'FETCH_MANIFEST'
-    repo, row, _ = manifest(HERE/'state/final-edition.json','00')
+    repo, row, _ = manifest(HERE/'state/final-edition.json',os.environ['SHARD'])
     require(repo == os.environ['GITHUB_REPOSITORY'])
     base = '/repos/'+repo+'/releases/'
     auth = {'Authorization':'Bearer '+os.environ['GH_TOKEN']}

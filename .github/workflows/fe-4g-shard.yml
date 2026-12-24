@@ -1,0 +1,60 @@
+name: FE 4G.1 restricted shard
+'on':
+  workflow_call:
+    inputs:
+      shard:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  audit:
+    # Draft reads use the repo's existing draft-probe permission profile.
+    # Manual trusted main only; GET only. Never retry with alternate credentials.
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SHARD: ${{ inputs.shard }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Offline gates and private scratch
+        env:
+          SHARD: ${{ inputs.shard }}
+        run: |
+          set -eu
+          [[ "$SHARD" =~ ^[0-5][0-9]$ ]]
+          umask 077
+          mkdir "$RUNNER_TEMP/fe-4g"
+          python3 -m venv "$RUNNER_TEMP/fe-4g/venv"
+          "$RUNNER_TEMP/fe-4g/venv/bin/pip" install --no-cache-dir --only-binary=:all: zstandard==0.23.0
+          "$RUNNER_TEMP/fe-4g/venv/bin/python" sync/fe_4g_audit.py --self-test
+      - name: Read verified target asset only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 sync/fe_4g_fetch.py "$RUNNER_TEMP/fe-4g/input.zst"
+      - name: Aggregate only
+        run: |
+          set -eu
+          d="$RUNNER_TEMP/fe-4g"
+          "$d/venv/bin/python" sync/fe_4g_audit.py --source "$d/input.zst" --shard "$SHARD" --state sync/state/final-edition.json --dims sync/fe_dims.json --out "$d/result.json"
+          printf '### FE 4G · candidate only\n```json\n' >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$d/result.json"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+      - name: Require bounded resources and measurable structure
+        run: |
+          python3 - "$RUNNER_TEMP/fe-4g/result.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1])); c=r["career_native"]
+          assert r["elapsed_s"]<1800 and r["peak_rss_kib"]<3*1024**2 and r["free_disk_bytes"]>3*1024**3
+          assert c["total"]==c["support"]+c["absent"]+c["unknown"] and c["unknown"]<c["total"]
+          PY
+      - name: Remove private scratch
+        if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe-4g"

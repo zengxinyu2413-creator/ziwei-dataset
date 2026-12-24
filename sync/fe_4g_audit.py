@@ -13,6 +13,7 @@ import time
 from collections import Counter
 
 import restore_verify as rv
+from fe_4g_native import native, career
 
 HERE = Path(__file__).resolve().parent
 DIMS = HERE / 'fe_dims.json'  # scripts/fe_extract_chart.py:DIMS
@@ -72,7 +73,10 @@ def palace_result(ps):
         borrowed = wife.get('borrowedMajorStars')
         if not stars(borrowed):
             return 'unknown'
-        if wife.get('borrowedFromBranch', b) != b:
+        source = wife.get('borrowedFromBranch')
+        if type(source) is not int or not 0 <= source < 12:
+            return 'unknown'
+        if source != b:
             return 'conflict'
         return 'support' if set(native) == set(borrowed) else 'conflict'
     except (TypeError, KeyError, ValueError):
@@ -86,9 +90,7 @@ def b2(record):
     if isinstance(record.get('flow12'), list):
         # Raw FE: native major list is not evidence of borrowing. Never construct
         # borrowedMajorStars by copying the opposite palace's own list.
-        ps = [dict(name=p.get('palace'), branch=p.get('b'), majorStars=p.get('major'),
-                   borrowedMajorStars=p.get('borrowedMajorStars'))
-              for p in record['flow12'] if isinstance(p,dict)]
+        ps = native(record)
         observations.append(palace_result(ps))
     join = record.get('facts_bridge')
     if isinstance(join, dict):
@@ -167,6 +169,7 @@ def scan(a, groups, progress):
     seen, counts, results, fixed = set(), Counter(), Counter(), {}
     probe = None
     checks, fields = {}, Counter()
+    career_counts = Counter()
     progress.stage = 'DECOMPRESS'
     for line in rv.stream_lines_local(a.source):
         progress.rows += 1
@@ -175,12 +178,15 @@ def scan(a, groups, progress):
         require(time.monotonic()-start < 75*60 and progress.rows <= rv.EXPECT_CHARTS)
         progress.stage = 'JSON'
         rec = json.loads(line)
+        ps = native(rec)
+        career_counts[career(ps)] += 1
+        fields['natal_branch_map_bound'] += int(ps is not None)
         progress.stage = 'SCHEMA'
         if probe is None:
             probe = rv.detect_schema(rec)
         for field in ('palaces','flow12','facts_bridge'):
             fields[field] += int(field in rec)
-        flow = rec.get('flow12') or []
+        flow = rec.get('flow12') if isinstance(rec.get('flow12'), list) else []
         for field in ('major','borrowedMajorStars'):
             fields['flow12_has_'+field] += int(any(isinstance(p,dict) and field in p for p in flow))
         progress.stage = 'RECORD'
@@ -213,7 +219,7 @@ def scan(a, groups, progress):
                 retained=results['support'], explicit_conflict_per_decided=results['conflict']/decided if decided else None, support_per_adjudicated=results['support']/decided if decided else None,
                 adjudicated_per_eligible=decided/eligible if eligible else None,
                 **{k:results[k] for k in OUTCOMES})
-    return dict(status='candidate_only', schema=fields, fixed_checks=checks, lexical=groups.report(), rows_read=progress.rows, grouping_limit_bytes=DB_BYTES, shard=a.shard, source_sha256=sha, state_sha256=digest(a.state), dims_sha256=digest(a.dims), commit=version, charts=len(seen), layers=dict(counts), segments=sum(counts.values()), validation_shards=holdout, fixed=fixed, b2=card, elapsed_s=round(time.monotonic()-start,3), peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, source_disk_bytes=a.source.stat().st_blocks*512, free_disk_bytes=shutil.disk_usage(a.source.parent).free)
+    return dict(career_native=dict(total=len(seen), **{k:career_counts[k] for k in ('support','absent','unknown')}), status='candidate_only', schema=fields, fixed_checks=checks, lexical=groups.report(), rows_read=progress.rows, grouping_limit_bytes=DB_BYTES, shard=a.shard, source_sha256=sha, state_sha256=digest(a.state), dims_sha256=digest(a.dims), commit=version, charts=len(seen), layers=dict(counts), segments=sum(counts.values()), validation_shards=holdout, fixed=fixed, b2=card, elapsed_s=round(time.monotonic()-start,3), peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, source_disk_bytes=a.source.stat().st_blocks*512, free_disk_bytes=shutil.disk_usage(a.source.parent).free)
 
 
 def main(progress=None):

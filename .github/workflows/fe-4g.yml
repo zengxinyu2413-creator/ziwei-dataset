@@ -1,54 +1,95 @@
-name: FE 4G candidate audit
-'on':
-  workflow_dispatch:
-    inputs:
-      shard:
-        type: choice
-        required: true
-        default: '00'
-        options: ['00']
-        description: 'Discovery shard (00 only)'
+name: FE 4G.1 frozen campaign
+'on': workflow_dispatch
+concurrency:
+  group: fe-4g1-campaign
+  cancel-in-progress: false
 permissions:
-  contents: read
+  contents: write
 jobs:
-  audit:
-    # Draft reads use the repo's existing draft-probe permission profile.
-    # Manual trusted main only; GET only. Never retry with alternate credentials.
-    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    env:
-      PYTHONDONTWRITEBYTECODE: '1'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-          lfs: false
-      - name: Offline gates and private scratch
-        env:
-          SHARD: ${{ inputs.shard }}
-        run: |
-          set -eu
-          test "$SHARD" = '00'
-          umask 077
-          mkdir "$RUNNER_TEMP/fe-4g"
-          python3 -m venv "$RUNNER_TEMP/fe-4g/venv"
-          "$RUNNER_TEMP/fe-4g/venv/bin/pip" install --no-cache-dir --only-binary=:all: zstandard==0.23.0
-          "$RUNNER_TEMP/fe-4g/venv/bin/python" sync/fe_4g_audit.py --self-test
-      - name: Read verified target asset only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 sync/fe_4g_fetch.py "$RUNNER_TEMP/fe-4g/input.zst"
-      - name: Aggregate only
-        run: |
-          set -eu
-          d="$RUNNER_TEMP/fe-4g"
-          "$d/venv/bin/python" sync/fe_4g_audit.py --source "$d/input.zst" --shard 00 --state sync/state/final-edition.json --dims sync/fe_dims.json --out "$d/result.json"
-          printf '### FE 4G · candidate only\n```json\n' >> "$GITHUB_STEP_SUMMARY"
-          tee -a "$GITHUB_STEP_SUMMARY" < "$d/result.json"
-          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
-      - name: Remove private scratch
-        if: always()
-        run: rm -rf -- "${RUNNER_TEMP:?}/fe-4g"
+  pilot:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: ['00', '01', '59']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_12:
+    needs: pilot
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['12', '13', '14', '15', '16', '17', '18', '19']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_20:
+    needs: batch_12
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['20', '21', '22', '23', '24', '25', '26', '27']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_28:
+    needs: batch_20
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['28', '29', '30', '31', '32', '33', '34', '35']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_36:
+    needs: batch_28
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['36', '37', '38', '39', '40', '41', '42', '43']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_44:
+    needs: batch_36
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['44', '45', '46', '47', '48', '49', '50', '51']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  batch_52:
+    needs: batch_44
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['52', '53', '54', '55', '56', '57', '58']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}
+  frozen:
+    needs: batch_52
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && github.event.repository.private == false
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        shard: ['02', '03', '04', '05', '06', '07', '08', '09', '10', '11']
+    uses: ./.github/workflows/fe-4g-shard.yml
+    with:
+      shard: ${{ matrix.shard }}

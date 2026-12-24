@@ -42,6 +42,8 @@ class Audit(unittest.TestCase):
     def test_b2(self):
         w={'branch':8,'name':'夫妻','majorStars':[],'borrowedMajorStars':['A','B']}
         p={'branch':2,'name':'官禄','majorStars':['B','A']}
+        self.assertEqual(a.b2({'palaces':[p,w]}),'unknown')
+        w['borrowedFromBranch']=2
         r={'palaces':[p,w]}
         for borrowed, want in [(['B','A'],'support'),(['B'],'conflict'),([],'conflict')]:
             w['borrowedMajorStars']=borrowed
@@ -49,6 +51,18 @@ class Audit(unittest.TestCase):
         w['majorStars']=['C']; self.assertEqual(a.b2(r),'excluded')
         p['branch']=3; self.assertEqual(a.b2(r),'unknown')
         self.assertEqual(a.b2({'natal':{'love':'夫妻空宫借对宫'}}),'unknown')
+
+    def test_native_counterexamples(self):
+        from fe_4g_native import native, career, BRANCHES, PALACES
+        rows=[dict(palace=name,b=(-i)%12,branch=BRANCHES[-i],major=[]) for i,name in enumerate(PALACES)]
+        r=dict(mingBranch=0,flow12=rows,daxian=[dict(p) for p in rows])
+        check=lambda:career(native(r))
+        rows[8]['major']=['贪狼(旺)','廉贞']; self.assertEqual(check(),'support')
+        rows[2]['major']=rows[8]['major']; self.assertEqual(check(),'unknown')
+        rows[8]['major']=[]; rows[8]['borrowedMajorStars']=rows[2]['major']; self.assertEqual(check(),'absent')
+        rows[8]['major']=['廉贞?']; self.assertEqual(check(),'unknown')
+        rows[8]['major']=[]; rows[8]['palace'],rows[2]['palace']=rows[2]['palace'],rows[8]['palace']; self.assertEqual(check(),'unknown')
+        r.pop('mingBranch'); self.assertEqual(check(),'unknown')
 
     def test_compressed_scan_and_duplicate(self):
         import argparse
@@ -92,7 +106,7 @@ class Audit(unittest.TestCase):
             def get(h,t,headers):
                 calls.append((h,headers))
                 yield [Response(200,b'[{"id":1,"name":"test","size":3,"state":"uploaded"}]'),Response(302),Response(200,b'abc')][len(calls)-1]
-            with tempfile.TemporaryDirectory() as d, patch.object(f,'get',get), patch.object(f,'manifest',return_value=('test/repo',{'target_asset_id':1,'filename':'test','target_size':3},{})), patch.object(f.sys,'platform','linux'),patch.dict(os.environ,GITHUB_ACTIONS='true',RUNNER_TEMP=d,GITHUB_REPOSITORY='test/repo',GH_TOKEN='synthetic'):
+            with tempfile.TemporaryDirectory() as d, patch.object(f,'get',get), patch.object(f,'manifest',return_value=('test/repo',{'target_asset_id':1,'filename':'test','target_size':3},{})), patch.object(f.sys,'platform','linux'),patch.dict(os.environ,SHARD='00',GITHUB_ACTIONS='true',RUNNER_TEMP=d,GITHUB_REPOSITORY='test/repo',GH_TOKEN='synthetic'):
                 dest=Path(d)/'input'
                 if success:
                     f.fetch(dest); self.assertEqual(calls[-1],(host,{})); self.assertEqual(dest.read_bytes(),b'abc')

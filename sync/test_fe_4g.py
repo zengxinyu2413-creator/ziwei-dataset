@@ -57,7 +57,7 @@ class Audit(unittest.TestCase):
         rows=[dict(palace=name,b=(-i)%12,branch=BRANCHES[-i],major=[]) for i,name in enumerate(PALACES)]
         r=dict(mingBranch=0,flow12=rows,daxian=[dict(p) for p in rows])
         check=lambda:career(native(r))
-        rows[8]['major']=['贪狼(旺)','廉贞']; self.assertEqual(check(),'support')
+        rows[8]['major']=['贪狼(旺)化忌','廉贞(利)化禄']; self.assertEqual(check(),'support')
         rows[2]['major']=rows[8]['major']; self.assertEqual(check(),'unknown')
         rows[8]['major']=[]; rows[8]['borrowedMajorStars']=rows[2]['major']; self.assertEqual(check(),'absent')
         rows[8]['major']=['廉贞?']; self.assertEqual(check(),'unknown')

@@ -14,11 +14,11 @@ from fe_4g_fetch import API, CDN, get
 REPO = 'zengxinyu2413-creator/ziwei-dataset'
 BASE = '/repos/' + REPO
 SHA = '88ae5e1883616e34885d54123ae50ecea8f9ff7c'
-BATCH_SHA = '8368f2c808fd66a39b0512e67e02d71f6454a42328d742cf11730f4d9ff08cf7'
+BATCH_SHA = '9b3e5b93d3b2d0c23f6e27125e3b83bdb4a387599e3784ad1d07b188db68b501'
 
 
 def batch():
-    data = (HERE/'state/query_4e3_batch.json').read_bytes()
+    data = (HERE/'state/query_4e3_close.json').read_bytes()
     require(hashlib.sha256(data).hexdigest() == BATCH_SHA)
     return json.loads(data)
 

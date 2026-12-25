@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from itertools import islice
 from pathlib import Path
 import fe_4g2 as v1
+import fe_scope21 as scope21
 from fe_4g_native import native, STAR
 from fe_4g_audit import palace_result
 
@@ -80,12 +81,16 @@ def run(path):
                 for s in re.split(r'[。！？!?\n]+',text):
                     if s.strip(): base[phase,'units']+=1; base[phase,'parsed']+=v1.scoped(s) is not None
                 c['segments']+=1
+                for row21 in scope21.scoped(text,c):
+                    templates.add((layer,theme,'closed_scope21',row21)); complete.add(slot)
                 for cond,exc,cross,link,a in propositions(text):
                     c['parsed']+=1; c['guard']+=bool(cond); c['exception']+=bool(exc); c['cross']+=cross; c['negated']+=a[1]; c['linked']+=bool(link); templates.add((layer,theme,cond,exc,link,a));
                     if cond or exc: complete.add(slot)
         req(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss<1000000)
     req(len(seen)==16); actual=[[base[p,k] for k in ('segments','units','parsed')] for p in range(2)]; print('V1_REGRESSION',actual,flush=True); req(actual==[[6916,202868,2167],[20748,605748,6458]])
     print('V2_GATE_COUNTS',json.dumps(dict(charts=len(seen),layers=cells,conditional_charts=len(complete),signed_templates=len(templates),family_rules=len(RULES),family_charts=families,condition_sources=[dict(rule_required=len(seen),structure_confirmed=base[i,'eligible'],fe_explicit_comparable=sum(f[k] for k in ('support','conflict','mixed'))) for i,f in enumerate(families)],family_templates=len(ft),counterexample_charts_by_rule=[f['conflict']+f['mixed'] for f in families],revised=0,ingested=0)),flush=True)
+    if not scope21.identifiable(families,cells):
+        sys.exit('V21_NOT_IDENTIFIABLE')
     req(all(c['parsed'] and c['guard'] and c['exception'] for c in cells.values()) and len(complete)>1 and all(sum(f[k] for k in ('support','mixed','conflict'))>0 for f in families))
 
 if __name__=='__main__':

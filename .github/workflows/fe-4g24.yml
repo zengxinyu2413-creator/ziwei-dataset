@@ -1,0 +1,46 @@
+name: FE 4G V2.4 shard 00
+'on': workflow_dispatch
+permissions: {}
+concurrency:
+  group: fe-4g24-main
+  cancel-in-progress: false
+jobs:
+  corpus:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write # Same draft GET profile as 4G23. Token only passed to fetch.
+    env:
+      SHARD: '00'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Offline integration gates
+        timeout-minutes: 5
+        run: |
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/fe24"
+          python3 -B sync/test_fe24_sem.py
+          python3 -B sync/test_fe24_run.py
+          python3 -m venv "$RUNNER_TEMP/fe24/env"
+          "$RUNNER_TEMP/fe24/env/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
+      - name: Verified own draft GET
+        timeout-minutes: 20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe24/00.zst"
+      - name: Pilot then gated full scan
+        timeout-minutes: 326
+        run: |
+          umask 077
+          ulimit -c 0
+          ulimit -v 2000000
+          timeout 325m "$RUNNER_TEMP/fe24/env/bin/python" -B sync/fe24_run.py "$RUNNER_TEMP/fe24/00.zst"
+      - if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe24"

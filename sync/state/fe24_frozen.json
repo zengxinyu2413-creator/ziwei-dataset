@@ -1,0 +1,285 @@
+{
+  "cards": [
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:七杀+紫微",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "finances",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "财帛宫:紫微",
+      "layer": "liunian",
+      "topic": "wealth"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "daxian:major:夫妻宫:天相",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:major:子女宫:天机",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:天同",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "career",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "官禄宫:太阴",
+      "layer": "liunian",
+      "topic": "career"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:空宫",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:紫微",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "daxian:palace:夫妻宫",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "daxian:夫妻宫:同宫",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:化忌",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:太阳",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "career",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "daxian:palace:疾厄宫",
+      "layer": "liunian",
+      "topic": "career"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "finances",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "daxian:palace:迁移宫",
+      "layer": "liunian",
+      "topic": "wealth"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "finances",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:palace:夫妻宫",
+      "layer": "liunian",
+      "topic": "wealth"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:七杀",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "career",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:palace:迁移宫",
+      "layer": "liunian",
+      "topic": "career"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "finances",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:palace:兄弟宫",
+      "layer": "liunian",
+      "topic": "wealth"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "夫妻宫:天相",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:palace:官禄宫",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:夫妻宫:对宫",
+      "layer": "liunian",
+      "topic": "love"
+    },
+    {
+      "claim": {
+        "condition": "none",
+        "modality": "asserted",
+        "object": "partner_relations",
+        "polarity": "affirmed",
+        "predicate": "stable"
+      },
+      "feature": "liunian:palace:子女宫",
+      "layer": "liunian",
+      "topic": "love"
+    }
+  ],
+  "plan": {
+    "discovery": 96,
+    "exclude_first": 480,
+    "holdout": 32,
+    "one_based": true,
+    "rows_sha256": "74134d24807e0a4bbc31cef1588a4b4267450755c26660155b0aa5b6299a6832",
+    "seed": "fe23-stage1-v1"
+  },
+  "receipt_sha256": "b33a618a2ada111233a9cbb34c85f103106d8ff27e91ac4389abfc87b77fb46f",
+  "run": 52461593535,
+  "source": {
+    "commit": "70bfd8e6abd8807489cb609aeb24c9f6c48cfb3b",
+    "dims_sha256": "d317b53b4c9d1a8499a0d5cc23e4de8ce12cec88b61e20f5a4a5997974d47045",
+    "release": 488800568,
+    "sha256": "e6d4fd22ec57a256a074e5bffcacc0749dab120630969c8c3f08d7739f6dab71",
+    "state_sha256": "74a11f6291dc0f3d6136f9754b3d3fd30e95f7692bceb89f431c66a534cc1057"
+  }
+}

@@ -45,17 +45,24 @@ def read(asset, span=None):
 
 
 def main():
-    assets = secrets.choice(list(batch().values()))['draft']['assets']
+    # Frozen shard + first row of its digest-pinned index: reproducible synthetic selector.
+    assets = batch()['30']['draft']['assets']
     idx, = [a for a in assets if a['name'].endswith('.jsonl')]
     data = read(idx); sha = lambda b: hashlib.sha256(b).hexdigest()
     require('sha256:'+sha(data) == idx['digest'])
     rows = [json.loads(line) for line in data.splitlines()]; require(len(rows)==8640)
-    key = secrets.choice(rows)['chart_key']; row, = [r for r in rows if r['chart_key']==key]
-    pack, = [a for a in assets if a['name']==row['pack_name']]
-    start, n = row['offset'], row['compressed_length']; frame = read(pack, (start,start+n-1))
-    require(sha(frame)==row['compressed_sha256']); raw = zstandard.ZstdDecompressor().decompress(frame)
-    require(len(raw)==row['uncompressed_length'] and sha(raw)==row['record_sha256'] and _extract_chart_key_from_record(json.loads(raw))==key)
-    print(f'CLIENT_VERIFIED mode=contents-read samples=1 ranges=1 http=206 index_bytes={len(data)} frame_bytes={n}')
+    by_key = {r['chart_key']: r for r in rows}
+    require(len(by_key) == len(rows))
+    for key in (rows[0]['chart_key'], secrets.choice(rows[1:])['chart_key']):
+        row = by_key[key]
+        pack, = [a for a in assets if a['name']==row['pack_name']]
+        start, n = row['offset'], row['compressed_length']; frame = read(pack, (start,start+n-1))
+        require(sha(frame)==row['compressed_sha256'])
+        require(0 < row['uncompressed_length'] <= 8 << 20)
+        require(zstandard.frame_content_size(frame) in (-1, zstandard.CONTENTSIZE_UNKNOWN, row['uncompressed_length']))
+        raw = zstandard.ZstdDecompressor().decompress(frame, max_output_size=row['uncompressed_length'], allow_extra_data=False)
+        require(len(raw)==row['uncompressed_length'] and sha(raw)==row['record_sha256'] and _extract_chart_key_from_record(json.loads(raw))==key)
+    print(f'CLIENT_VERIFIED mode=contents-read samples=2 ranges=2 http=206 index_bytes={len(data)}')
 
 
 if __name__ == '__main__':

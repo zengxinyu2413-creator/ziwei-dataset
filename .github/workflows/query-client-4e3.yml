@@ -1,0 +1,23 @@
+name: query-client-4e3
+on: workflow_dispatch
+permissions: {}
+jobs:
+  client:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Prepare client
+        run: |
+          python3 -m venv "$RUNNER_TEMP/client"
+          "$RUNNER_TEMP/client/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
+      - name: Check index and individual frames
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/client/bin/python" -B sync/query_close_client.py'

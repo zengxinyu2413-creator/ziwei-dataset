@@ -98,8 +98,8 @@ def feature_arm(f,features,known):
     return 'control' if family in known else 'unknown_structure'
 
 
-def recheck(record,n,inventory,counts):
-    _,rows=old.select(record,n)  # original hash ranking of actual steps and ages
+def recheck(record,n,inventory,counts,shard='00'):
+    _,rows=old.select(record,n,shard)  # original hash ranking of actual steps and ages
     index=defaultdict(list)
     for i,(layer,t,f,q) in enumerate(inventory): index[layer,t].append((i,f,q))
     states=[{} for _ in inventory]
@@ -117,17 +117,20 @@ def recheck(record,n,inventory,counts):
     counts['rechecked']+=1
 
 
-def analyze(rec,n,recheck_it,parse,counts,inventory):
-    probe=rv.detect_schema(rec); slot,_,_=old.inspect_record(rec,probe,TOPICS,'00')
+def analyze(rec,n,recheck_it,parse,counts,inventory,shard='00',observe=None,contrast=None):
+    probe=rv.detect_schema(rec); slot,_,_=old.inspect_record(rec,probe,TOPICS,shard)
     dx=old.indexed(rec,probe,'daxian','step'); years=old.indexed(rec,probe,'liunian','age')
     ps=native(rec); majors={p['name']:p['majorStars'] for p in ps or []}
     natal_bound={p['palace']:transforms(p.get('major')) for p in rec['flow12']} if ps else {}
     last={}; total=0
+    compare=contrast(rec,ps,dx) if contrast else None
     def visit(layer,body,age=0,step=-1,meta=None):
         nonlocal total
         for t,text in body.items():
             require(type(text) is str and 0<len(text)<=1<<20)
             hits=parse(text); total+=1
+            if observe and layer=='natal': observe(t,text,n)
+            if compare and layer=='liunian': compare(t,age,step,meta,hits)
             if hits:
                 counts['classified',layer,t]+=1
                 counts['templates_in_segments',layer,t]+=len(hits)
@@ -154,7 +157,7 @@ def analyze(rec,n,recheck_it,parse,counts,inventory):
         step=m['dxStep']; require(type(step) is int and (step==-1 or step in dx))
         visit('liunian',body,age,step,m)
     require(total==rv.SEG_PER_CHART); counts['segments']+=total; counts['charts']+=1
-    if recheck_it: recheck(rec,n,inventory,counts)
+    if recheck_it: recheck(rec,n,inventory,counts,shard)
     return slot
 
 

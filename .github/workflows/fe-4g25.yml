@@ -1,0 +1,57 @@
+name: FE V2.5 01 freeze then 59
+'on': workflow_dispatch
+permissions: {}
+concurrency:
+  group: fe-4g25-main
+  cancel-in-progress: false
+jobs:
+  corpus:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write # existing draft assets require write scope for GET
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Offline joint gates and private scratch
+        run: |
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/fe25"
+          (cd sync && python3 -B -m unittest test_fe23_sample test_fe24_sem test_fe24_run test_fe25_natal test_fe25_run)
+          python3 -m venv "$RUNNER_TEMP/fe25/env"
+          "$RUNNER_TEMP/fe25/env/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
+      - name: GET own verified 01
+        env:
+          SHARD: '01'
+          GH_TOKEN: ${{ github.token }}
+        run: umask 077; python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe25/01.zst"
+      - name: Full 01 and freeze
+        env:
+          SHARD: '01'
+        run: |
+          umask 077
+          ulimit -c 0
+          "$RUNNER_TEMP/fe25/env/bin/python" -B sync/fe25_run.py
+          rm -- "$RUNNER_TEMP/fe25/01.zst"
+      - name: GET own verified 59 only after freeze
+        env:
+          SHARD: '59'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          test -s "$RUNNER_TEMP/fe25/freeze.json"
+          python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe25/59.zst"
+      - name: Full 59 with sealed scorer
+        env:
+          SHARD: '59'
+        run: |
+          umask 077
+          ulimit -c 0
+          "$RUNNER_TEMP/fe25/env/bin/python" -B sync/fe25_run.py
+      - if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe25"

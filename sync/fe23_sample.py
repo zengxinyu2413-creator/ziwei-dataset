@@ -92,8 +92,8 @@ def family(feature):
     return {'借入':'borrowed','minor':'minor','star':'aux','has':'sha'}.get(a[1], 'sihua' if a[1].startswith('化') else 'major')
 
 
-def select(r,n):
-    probe=rv.detect_schema(r); slot,_,_=inspect_record(r,probe,set(TOPICS),'00')
+def select(r,n,shard='00'):
+    probe=rv.detect_schema(r); slot,_,_=inspect_record(r,probe,set(TOPICS),shard)
     dx=indexed(r,probe,'daxian','step'); ln=indexed(r,probe,'liunian','age')
     groups={j:[] for j in dx}
     for age,(_,m) in ln.items():

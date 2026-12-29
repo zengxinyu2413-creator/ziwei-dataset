@@ -24,13 +24,21 @@ def analyze(text,extended):
         if not MENTION.search(s): continue
         label='unknown:'+reason(s)
         prev=units[i-1] if i else ''; nxt=units[i+1] if i+1<len(units) else ''
-        if re.search('如果|只有|除非|前提|否则|并非如此|但也有例外',prev) or re.match('但|不过|除非|否则|前提|例外|并非如此|只有',nxt): label='unknown:cross_scope'
+        if re.search('如果|只有|除非|前提|否则|并非如此|但也有例外',prev) or re.match('但|不过|除非|否则|前提|例外|并非|不是|不总是|这不|实际并不|只有|除外',nxt): label='unknown:cross_scope'
         elif re.fullmatch(POS,s): label='support'
         elif re.fullmatch(NEG,s): label='conflict'
         elif extended:
             if re.fullmatch(POS+r'[，,](?:但|不过)?(?:未必|不一定)(?:能)?(?:获利|盈利|赚钱)',s): label='support:profit_not_asserted'
             elif re.fullmatch(START+ACT+r'前(?:应|要|最好|建议)?(?:先)?(?:把)?条件说清楚?',s): label='advice'
             elif re.fullmatch(START+r'只有(?:条件成熟|条件谈妥|分工明确)[，,]?才(?:会)?'+ACT,s): label='conditional_only'
+        # Post-run repair for the dominant real abstention bucket. Never turn
+        # negotiation advice into an observation of frequency. Unconsumed
+        # clauses/guards and cross-sentence qualifications remain unknown.
+        if extended and label=='unknown:advice':
+            timing=r'(?:在)?(?:与(?:别人|他人|同事))?(?:合作|合伙)(?:之前|以前|前|的时候|时)'
+            modal=r'(?:你|您)?(?:最好|务必|应该|建议|要|应)(?:先|事先|提前)?'
+            terms=r'(?:把|将)(?:合作条件|条件|分工|利益分配)(?:说清楚|讲清楚|谈清楚|明确下来)'
+            if re.fullmatch(timing+r'[，,]?'+modal+terms,s): label='advice'
         labels.append((i+1,label))
     kinds={v.split(':')[0] for _,v in labels}; dirs=kinds&{'support','conflict'}
     state='mixed' if len(dirs)==2 else 'unknown' if 'unknown' in kinds else next(iter(dirs)) if dirs else 'unknown' if kinds else 'unmentioned'

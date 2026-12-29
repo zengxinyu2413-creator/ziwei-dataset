@@ -1,0 +1,43 @@
+name: FE 4G23 stage 1 discovery
+'on': workflow_dispatch
+permissions: {}
+concurrency:
+  group: fe-4g23-stage1
+  cancel-in-progress: false
+jobs:
+  sample:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write # Existing draft release GET permission profile; no write API used.
+    env:
+      SHARD: '00'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Synthetic and Miner contract gates
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/fe23"
+          python3 -B sync/test_fe23_sample.py
+          python3 -B sync/test_fe23_semantics.py
+          python3 -m venv "$RUNNER_TEMP/fe23/env"
+          "$RUNNER_TEMP/fe23/env/bin/pip" install --no-cache-dir --only-binary=:all: zstandard==0.23.0
+      - name: GET pinned draft asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          umask 077
+          python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe23/00.zst"
+      - name: Verify digest and run only the 128-chart experiment
+        run: |
+          umask 077
+          ulimit -c 0
+          ulimit -v 2000000
+          timeout 30m "$RUNNER_TEMP/fe23/env/bin/python" -B sync/fe23_sample.py "$RUNNER_TEMP/fe23/00.zst"
+      - if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe23"

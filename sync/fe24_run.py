@@ -22,6 +22,7 @@ from fe24_sem import extract
 # analyzable for exact pair comparisons but have one bounded summary bucket.
 PREDICATES=frozenset(sem.PRED.values()) | frozenset(v23.ACTION.values()) | {p for p,_ in sem.EVENT.values()}
 
+PREDICATES |= {"additional_major_"+k for k in sem.SHIFTS.values()}|{"estrangement","many_obstacles"}
 FROZEN = old.HERE/'state/fe24_frozen.json'
 PIN = '2ee7049f8f237cf1854cc239222b1b5be6295917a56302b0a88fdebdc85aa0c3'
 ARMS = ('present','control','unknown_structure')
@@ -170,7 +171,7 @@ def allowlist():
     return keys
 
 
-OBJECTS=set(sem.OBJ.values())|{o for _,o in sem.EVENT.values()}
+OBJECTS=set(sem.AREAS.values())|set(sem.KIN.values())|{o for _,o in sem.EVENT.values()}
 OBJECTS |= {d+"."+o for d in v23.DOMAIN.values() for o in OBJECTS}
 CONDITIONS={"none"}|{":".join((k,s,p)) for k in ("sits","not_sits") for s in v23.STARS for p in v23.PALACES}
 def safe_template(k):
@@ -221,6 +222,7 @@ def run(path):
         old.emit(stage,report)
         if stage=='pilot':
             require((time.monotonic()-began)*N/32*1.25+elapsed()<19400)
+            require(any(k[0]=="template" and k[3]!="stable" for k in c if type(k) is tuple))
             short_extract.cache_clear()
 
 

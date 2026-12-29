@@ -43,13 +43,31 @@ _join = re.compile(r'\s*(?:[,，]\s*(?:同时|并且|而且|且)?|同时|并且|
 _end = re.compile(r'[。！!；;\n]+')
 # No Python-level loop over vocabulary per segment. Every derivation contains
 # an entire object or lexical event, even under a modal or negation.
-_hit = re.compile(_alt((*OBJ, *EVENT)))
+AREAS = {**OBJ, **v._lex({'mindset': '内心状态', 'home_property': '家宅与房产',
+    'children_juniors': '子女与晚辈', 'parents_elders': '父母与长辈', 'siblings_cooperation': '手足与合作',
+    'friends_contacts': '朋友与人际', 'travel_environment_change': '外出与环境变动'})}
+SHIFTS = v._lex({'fluctuation': '起伏 波动 震荡', 'disruption': '折腾', 'setback': '波折',
+                 'change': '变动', 'turn': '转折'})
+KIN = v._lex({'self_child_relations': '孩子 子女', 'self_partner_relations': '另一半 伴侣',
+              'self_sibling_relations': '兄弟姐妹'})
+_shift = re.compile('(?:这一年|这十年)?('+_alt(AREAS)+')(?:这块|上)('+_alt(v.MOD)+')?(没有|不会有|有)额外的大('+_alt(SHIFTS)+')')
+_kin = re.compile('(?:你|您)(?:与|和)('+_alt(KIN)+')之间('+_alt(v.MOD)+')?(没有|有)隔阂')
+_rating = re.compile('('+_alt(AREAS)+')阻力多')
+_period = re.compile(r'(?:\d{1,3}[–-]\d{1,3}\s*岁这十年|\d{4}\s*年你虚岁\s*\d{1,3})[,，]\s*')
+_bold = re.compile(r'\*\*([^*\n]+)\*\*')
+_hit = re.compile(_alt((*AREAS, *EVENT, *KIN)))
 _unsafe = re.compile('[“”‘’「」『』《》"\'？?（）()：:]')
 _scope = re.compile('若|当|如果|除|前提|只有|只要|倘|例外|但|否则|然而|不过|假设|据说|假如|未必|不一定|举例|例如|是否|传闻')
 _exception = re.compile('除|例外|但|否则|然而|不过')
 
 
 def _clause(s, condition):
+    if m := _shift.fullmatch(s):
+        return ('additional_major_' + SHIFTS[m[4]], AREAS[m[1]], v.MOD.get(m[2], 'asserted'), condition, m[3] != '有')
+    if m := _kin.fullmatch(s):
+        return ('estrangement', KIN[m[1]], v.MOD.get(m[2], 'asserted'), condition, m[3] == '没有')
+    if m := _rating.fullmatch(s):
+        return ('many_obstacles', AREAS[m[1]], 'asserted', condition, False)
     m = _np.fullmatch(s)
     if m:
         pred, obj = PRED[m['p']], OBJ[m['o']]
@@ -69,7 +87,10 @@ def _clause(s, condition):
 
 
 def _sentence(s):
-    pos = _frame.match(s)
+    s = _bold.sub(r'\1', s)
+    if _unsafe.search(s):
+        return ()
+    pos = _frame.match(s) or _period.match(s)
     start = pos.end() if pos else 0
     guard = _guard.match(s, start)
     cond = 'none'
@@ -79,7 +100,17 @@ def _sentence(s):
             return ()
         cond = ('not_sits:' if excepted else 'sits:') + guard[2] + ':' + guard[4]
         start = guard.end()
-    parts = _join.split(s[start:], maxsplit=16)
+    body = s[start:]
+    # A following independent favorable observation does not cancel the first
+    # proposition. Don't strip an alternative, attribution or qualification.
+    lead, sep, tail = re.split(r'([，,])', body, maxsplit=1) if re.search('[，,]', body) else (body, '', '')
+    if sep and not _scope.search(tail) and not re.search('或|才|仅|只|不实|不准|不成立|说法|并非|不是|未必', tail):
+        if tail.startswith('好在') and _shift.fullmatch(lead):
+            return [_clause(lead, cond)]
+        kin = _kin.fullmatch(lead)
+        if kin and tail.startswith(kin[1]):
+            return [_clause(lead, cond)]
+    parts = _join.split(body, maxsplit=16)
     atoms = []
     for part in parts:
         atom = _clause(part, cond)
@@ -89,10 +120,33 @@ def _sentence(s):
     return atoms
 
 
+_pairs = dict(zip('“‘「『《（(【〔\"\'', '”’」』》）)】〕\"\''))
+_delim = re.compile('[' + re.escape(''.join(_pairs) + ''.join(_pairs.values())) + ']')
+
+
+def _outside(text):
+    # Shield internal stops; a sentinel prevents joining across an aside.
+    stack = []
+    start = 0
+    for m in _delim.finditer(text):
+        ch = m[0]
+        if stack and ch == stack[-1]:
+            stack.pop()
+            if not stack:
+                start = m.end()
+        elif ch in _pairs:
+            if not stack:
+                yield text[start:m.start()] + '：'
+            stack.append(_pairs[ch])
+    if not stack:
+        yield text[start:]
+
+
 def extract(text):
     """Yield bounded 5-tuples. Unknown material inside a coordination vetoes it."""
-    if not _hit.search(text) or _unsafe.search(text):
+    if not _hit.search(text):
         return
+    text = ''.join(_outside(text))
     sentences = [s.strip() for s in _end.split(text) if s.strip()]
     for i, s in enumerate(sentences):
         if len(s) > 768 or not _hit.search(s):

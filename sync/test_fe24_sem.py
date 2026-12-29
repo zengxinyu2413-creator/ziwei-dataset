@@ -50,6 +50,18 @@ class Grammar(unittest.TestCase):
         for marker in ('在此前提下', '以下仅为举例', '是否属实尚难判断'):
             self.assertFalse(list(extract(marker + '\n收入增加')))
 
+    def test_qualified_local_claims(self):
+        s = '摘录：「收入增加。事业稳定。」。**18–27 岁这十年**，合作这块没有额外的大波动，好在另有帮手。'
+        self.assertEqual(list(extract(s)), [('additional_major_fluctuation', 'cooperation', 'asserted', 'none', True)])
+        self.assertEqual(list(extract('若天府入命宫，你与孩子之间容易有隔阂。')), [('estrangement', 'self_child_relations', 'tendency', 'sits:天府:命宫', False)])
+        self.assertEqual(list(extract('事业阻力多。收入可能上升。')), [('many_obstacles','career','asserted','none',False), ('increase','income','possible','none',False)])
+
+    def test_reference_and_quote_boundaries(self):
+        for s in ('有人说：「财运增加。收入上升。」', '「收入增加。事业稳定。',
+                  '别人和孩子之间有隔阂。', '据说：\n事业阻力多。', '财运上没有额外的大波动，但有例外。',
+                  '他问（财运下降。事业阻力多。）', '收入可能上升？'):
+            self.assertFalse(list(extract(s)))
+
     def test_abstain(self):
         for s in ('如果经济条件允许，收入增加', '除非天府入命宫，收入下降', '收入并不是没有上升',
                   '收入增加，但要看实际情况', '不要将下列说法视作建议：宜控制家庭开支。',

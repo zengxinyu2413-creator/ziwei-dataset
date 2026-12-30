@@ -37,8 +37,16 @@ class TestNatal(unittest.TestCase):
             r.observe('', '未曾见过的新句。', i)
             r.observe('', '你做事不谨慎。', i)
         self.assertEqual(r.freeze(), snap)
-        self.assertEqual(r.report()['semantic'], 0)
-        self.assertGreaterEqual(r.report()['unknown'], 20)
+        self.assertEqual(r.report()['new_readable'], 20)
+        self.assertEqual(r.report()['frozen_hit'], 0)
+        self.assertEqual(r.report()['independent_success'], 20)
+        self.assertEqual(r.report()['unknown'], 20)
+
+    def test_empty_freeze_and_local_scope(self):
+        snap, r = self.train()
+        r.observe('', '他说「你做事温和。（例外）」；你做事谨慎。', 1)
+        self.assertEqual(r.report()['new_readable'], 1)
+        self.assertEqual(r.freeze(), snap)
 
     def test_readable_scope(self):
         lines = ['你做事谨慎。', '你做事不谨慎。', '你做事可能不谨慎。', '除非时间紧迫，否则你做事谨慎。']

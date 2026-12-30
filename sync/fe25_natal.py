@@ -87,12 +87,40 @@ def _learn(table, key):
         _tick(table, key)
 
 
+_pairs = dict(zip('“‘「『《（(【〔\"\'', '”’」』》）)】〕\"\''))
+_edges = re.compile('[' + re.escape(''.join(_pairs) + ''.join(_pairs.values()) + '。！!；;\n？?') + ']')
+
+def scoped_units(text):
+    """Yield (original start, unit, adjacent unresolved scope). Keep islands opaque."""
+    stack, units, start = [], [], 0
+    for m in _edges.finditer(text):
+        ch = m[0]
+        if stack and stack[-1] == ch:
+            stack.pop()
+        elif ch in _pairs:
+            stack.append(_pairs[ch])
+        elif not stack and ch in '。！!；;\n？?':
+            end = m.end() if ch in '？?' else m.start()
+            if text[start:end].strip(): units.append((start, text[start:end]))
+            start = m.end()
+    if text[start:].strip(): units.append((start, text[start:]))
+    for i, (off, raw) in enumerate(units):
+        prev = units[i-1][1].strip() if i else ''
+        nxt = units[i+1][1].strip() if i+1 < len(units) else ''
+        blocked = bool(re.match('但|否则|不过|除外|例外|除非(?!.*[，,]否则)|并非如此|不一定如此', nxt)
+                       or re.match('仅在|仅当|前提是|此说法不|这一点除', nxt)
+                       or (nxt.startswith(('（','(')) and (_exc.search(nxt) or _cond.search(nxt)))
+                       or re.match('(?:如果|若|只有|只要|除非|倘)[^，,]*$', prev)
+                       or prev.endswith(('，', ',', '：', ':')))
+        yield off + len(raw)-len(raw.lstrip()), raw.strip(), blocked
+
+
 class Natal:
     def __init__(self):
         self._sealed = False
         self._forms = {}
         self._props = {}
-        self._counts = dict.fromkeys(('segments', 'units', 'unknown', 'candidate', 'semantic', 'condition', 'exception', 'oversize'), 0)
+        self._counts = dict.fromkeys(('segments', 'units', 'unknown', 'candidate', 'semantic', 'independent_success', 'frozen_hit', 'new_readable', 'condition', 'exception', 'oversize'), 0)
         self._readings = Counter()
         self._hits = Counter()
 
@@ -104,10 +132,7 @@ class Natal:
             c['units'] += 1
             c['unknown'] += 1
             return
-        units = [s.strip() for s in _stop.split(text) if s.strip()]
-        # Do not lose a condition/exception or quoted context at a sentence break.
-        blocked = _unsafe.search(text) or (len(units) > 1 and (_exc.search(text) or _cond.search(text)))
-        for s in units:
+        for _, s, blocked in scoped_units(text):
             c['units'] += 1
             if len(s) > 1024:
                 c['oversize'] += 1
@@ -122,9 +147,11 @@ class Natal:
                 for k in frames:
                     if k in self._forms:
                         _tick(self._hits, k)
-            recognized = label is not None and (not self._sealed or label in self._props)
-            if recognized:
+            if label is not None:
                 c['semantic'] += 1
+                c['independent_success'] += 1
+                if self._sealed:
+                    c['frozen_hit' if label in self._props else 'new_readable'] += 1
                 _tick(self._readings, label)
             else:
                 c['candidate' if frequent else 'unknown'] += 1

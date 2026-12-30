@@ -25,6 +25,52 @@ def palace(meta, by, branch='b', name='palace'):
     if type(b) is int and b in by and by[b]['name']==meta.get(name): return b
 
 
+TOPIC_PALACE = {**r.old.PALACE, 'family':'兄弟'}
+
+def topic_branch(topic,anchor,by):
+    name=TOPIC_PALACE.get(topic)
+    if anchor not in by or name not in v25.PALACES: return None
+    branch=(anchor-v25.PALACES.index(name))%12
+    return branch if branch in by else None
+
+STEMS = '甲乙丙丁戊己庚辛壬癸'
+# Renhuai123/ziwei-doushu@9789a8c63ca293c690792e5109df8c43b4f735e0:
+# lib/ziwei/sihua.ts:49-67 selects the natal palace by actual branch;
+# constants.ts:47-58 is ordered Lu/Quan/Ke/Ji. This is a version model,
+# not an observed FE limit field or evidence of the FE writer's call graph.
+ROWS = tuple(x.split() for x in ('廉贞 破军 武曲 太阳','天机 天梁 紫微 太阴','天同 天机 文昌 廉贞','太阴 天同 天机 巨门','贪狼 太阴 右弼 天机','武曲 贪狼 天梁 文曲','太阳 武曲 太阴 天同','巨门 太阳 文曲 文昌','天梁 紫微 左辅 武曲','破军 巨门 太阴 贪狼'))
+UNKNOWN = (None,None,'unknown')
+
+def verified_stems(years):
+    """Cross-check tagged rows against independent, ordered FE annual metadata.
+    This checks the table, not a claim that a limit contains an annual field.
+    One contradiction invalidates the whole stem, regardless of later repeats.
+    """
+    ok=set(); bad=set()
+    for m in years:
+        name=m.get('taisuiStemName'); i=m.get('taisuiStem')
+        if type(i) is not int or not 0<=i<10 or name!=STEMS[i]:
+            if type(i) is int and 0<=i<10: bad.add(i)
+            if name in tuple(STEMS): bad.add(STEMS.index(name))
+        elif m.get('taisuiSihua')==ROWS[i]: ok.add(i)
+        else: bad.add(i)
+    return ok-bad
+
+def limit_profile(rec,meta,by):
+    j=rec.get('jz'); b=palace(meta,by)
+    if rec.get('engine')!='ouranic-v3.2' or type(j) is not int or not 0<=j<60 or b is None: return UNKNOWN
+    if 'jzName' in rec and rec['jzName']!=STEMS[j%10]+'子丑寅卯辰巳午未申酉戌亥'[j%12]: return UNKNOWN
+    # Five Tigers starts at Yin (branch 2), not at Zi, or at step zero.
+    i=(2*(j%5)+2+(b-2)%12)%10
+    if i not in rec.get('verified_stems',()): return UNKNOWN
+    for k in ('stem','stemName'):
+        if k in meta and not (meta[k]==STEMS[i] or type(meta[k]) is int and meta[k]==i): return UNKNOWN
+    for k in ('sihua','siHua'):
+        if k in meta and meta[k]!=ROWS[i]: return UNKNOWN
+    direct=any(k in meta for k in ('stem','stemName')) and any(k in meta for k in ('sihua','siHua'))
+    return STEMS[i],r.annual({'taisuiSihua':ROWS[i]},r.v23.STARS),'observed' if direct else 'version_derived'
+
+
 def period(dx,year):
     step=year.get('dxStep'); age=year['age']; require(type(step) is int)
     if step==-1: return None
@@ -45,75 +91,152 @@ def variables(minor,taisui,annual,other,observed,history,counts):
 
 def scan(lines,n,shard):
     c=Counter(); seen=set(); legacy=Counter(); cards=r.cards()
+    frozen=frozenset((l,t,q) for l,t,_,q in cards)
     for seq,line in enumerate(lines,1):
         require(seq<=n); rec=json.loads(line,object_pairs_hook=r.old.unique); probe=r.rv.detect_schema(rec)
         slot,_,_=r.old.inspect_record(rec,probe,r.TOPICS,shard); require(slot not in seen); seen.add(slot)
         r.recheck(rec,seq,cards,legacy,shard)
         dx=r.old.indexed(rec,probe,'daxian','step'); years=r.old.indexed(rec,probe,'liunian','age'); by={p['branch']:p for p in r.native(rec) or ()}; history={}
+        for raw in rec.get('flow12',[]):
+            if raw['b'] in by:
+                for key in ('sha','lucky'): by[raw['b']][key]=star_group(raw.get(key))
+        # Separate model inputs; never attach computed fields to FE records.
+        model={k:rec[k] for k in ('engine','jz','jzName','refSolar') if k in rec}
+        model['verified_stems']=verified_stems(m for _,m in years.values())
+        profiles={k:limit_profile(model,m,by) for k,(_,m) in dx.items()}
         def visit(layer,body,limit=None,year=None):
             for topic,text in body.items():
                 c[layer+'_segments']+=1
+                anchor=(rec.get('mingBranch') if layer=='natal' else palace(limit or {},by) if layer=='daxian' else palace(year or {},by))
+                target=topic_branch(topic,anchor,by)
+                c[layer+('_topic_bound' if target is not None else '_topic_unknown')]+=1
                 if limit is not None:
-                    target=r.old.PALACE.get(topic); lb=palace(limit,by); stem=limit.get('stemName',limit.get('stem')); ha=limit.get('sihua',limit.get('siHua'))
-                    bound=(interval(limit.get('age')) is not None and type(limit.get('step')) is int and lb is not None and target in {p['name'] for p in by.values()})
+                    lb=palace(limit,by)
+                    bound=(interval(limit.get('age')) is not None and type(limit.get('step')) is int and topic_branch(topic,lb,by) is not None)
                     c[layer+('_limit_coordinates_known' if bound else '_limit_coordinates_unknown')]+=1
                     if layer=='daxian':
-                        full=bound and stem in tuple('甲乙丙丁戊己庚辛壬癸') and r.annual({'taisuiSihua':ha},r.v23.STARS) is not None
+                        source=profiles[limit['step']][2] if bound else 'unknown'
+                        full=source!='unknown'; c['daxian_binding_'+source]+=1
                         c['daxian_full' if full else 'daxian_incomplete']+=1
-                observations=evaluate(rec,by,layer,topic,text,limit,year,c)
+                observations=evaluate(model,by,layer,topic,text,limit,year,c,frozen)
                 if year and limit:
                     annual=r.annual(year,r.v23.STARS); variables(palace(year,by),palace(year,by,'taisuiBranch','taisuiPalace'),annual,(limit['step'],topic),observations,history,c)
         visit('natal',r.rv._natal_topics(rec,probe['natal_key']))
         for body,m in dx.values(): visit('daxian',body,m)
         for _,(body,m) in sorted(years.items()): visit('liunian',body,period(dx,m),m)
     require(len(seen)==n and legacy['rechecked']==n and all(c[l+'_segments']==n*k for l,k in zip(LAYERS,(13,156,1560))))
+    for layer in LAYERS:
+        for key in ('independent_success','frozen_hit','new_readable','unknown_segments','behavior_premise_claims','chart_comparable_claims','behavior_chart_comparable'):
+            c.setdefault(layer+'_'+key,0)
+        require(c[layer+'_independent_success']==c[layer+'_frozen_hit']+c[layer+'_new_readable'])
     c['charts']=n;c['v25_rechecked']=legacy['rechecked'];return c
 
 
-def atom_value(atom,by,layer,topic,limit,year):
+SHA=set('擎羊 陀罗 火星 铃星 地空 地劫'.split())
+NAME=re.compile(r'([^()（）]+)(?:\([庙旺得利平不陷闲]\)|（[庙旺得利平不陷闲]）)?')
+
+def star_group(row):
+    if not isinstance(row,list): return None
+    names=[]
+    for s in row:
+        m=NAME.fullmatch(s) if isinstance(s,str) else None
+        if not m or m[1] not in r.v23.STARS or m[1] in names: return None
+        names.append(m[1])
+    return names
+
+def seated(p,star):
+    group='majorStars' if star in MAJORS else 'sha' if star in SHA else 'lucky' if star in ('左辅','右弼','文昌','文曲','天魁','天钺','禄存','天马') else None
+    stars=p.get(group)
+    return None if stars is None else star in stars
+
+def atom_value(atom,by,layer,topic,limit,year,rec=None):
     scope=atom.get('layer'); typ=atom.get('type'); star=atom.get('star'); anchors={p['name']:b for b,p in by.items()}; ming=anchors.get('命宫')
     if ming is None or (scope!=layer and not (layer=='liunian' and scope in ('xiaoxian','taisui'))): return None
     if scope=='natal': anchor=ming
     elif scope=='daxian': anchor=palace(limit or {},by)
-    elif scope=='xiaoxian': anchor=palace(year or {},by)
+    elif scope in ('xiaoxian','liunian'): anchor=palace(year or {},by)
     elif scope=='taisui': anchor=palace(year or {},by,'taisuiBranch','taisuiPalace')
     else: anchor=None
+    p=atom.get('palace'); name=p if p in anchors else (p[:-1] if p and p.endswith('宫') else None)
+    name={'事业':'官禄','交友':'仆役'}.get(name,name)
+    b=(anchor+anchors[name]-ming)%12 if name in anchors and anchor is not None else None
     if typ=='sihua':
-        # Never strip an explicit landing palace from a transformation guard.
-        if atom.get('palace') is not None: return None
         if scope in ('liunian','taisui') and year:
             h=r.annual(year,r.v23.STARS)
         elif scope=='daxian' and limit and anchor is not None:
-            h=r.annual({'taisuiSihua':limit.get('sihua')},r.v23.STARS) if limit.get('stem') in tuple('甲乙丙丁戊己庚辛壬癸') else None
+            h=limit_profile(rec or {},limit,by)[1]
+        elif scope=='natal' and (rec or {}).get('engine')=='ouranic-v3.2' and type(rec.get('jz')) is int and 0<=rec['jz']<60 and rec['jz']%10 in rec.get('verified_stems',()):
+            h=r.annual({'taisuiSihua':ROWS[rec['jz']%10]},r.v23.STARS)
         else: h=None
-        return None if h is None else (star,'化'+atom['transform']) in h
-    p=atom.get('palace'); p=p if p in anchors else (p[:-1] if p and p.endswith('宫') else None)
-    if p not in anchors or anchor is None or star not in r.v23.STARS: return None
-    b=(anchor+anchors[p]-ming)%12
+        if h is None or p and b not in by: return None
+        mapped=(star,'化'+atom['transform']) in h
+        return mapped if not p or not mapped else seated(by[b],star)
+    if b not in by: return None
+    if typ=='palace_empty': return None if by[b]['majorStars'] is None else by[b]['majorStars']==[]
+    if star not in r.v23.STARS: return None
     if typ=='borrowed_star':
-        a=by[b]; src=by[(b+6)%12]['majorStars']; z=a.get('borrowedMajorStars');
-        if a['majorStars']==[] and src and isinstance(z,list) and set(z)==set(src) and a.get('borrowedFromBranch')==(b+6)%12: return star in z
+        a=by[b]; opp=(b+6)%12; src=by.get(opp,{}).get('majorStars'); z=a.get('borrowedMajorStars')
+        if atom.get('source')!='opposite': return None
+        if a['majorStars'] and z is None and a.get('borrowedFromBranch') is None: return False
+        if a['majorStars']==[] and src is not None:
+            if isinstance(z,list) and sorted(z)==sorted(src) and type(a.get('borrowedFromBranch')) is int and a['borrowedFromBranch']==opp: return star in z
+            # Tagged algorithm.ts:604-615. A projection, not an FE borrowed list.
+            if z is None and a.get('borrowedFromBranch') is None and (rec or {}).get('engine')=='ouranic-v3.2': return star in src
         return None
-    if typ!='palace_star': return None
-    stars=by[b]['majorStars'];return None if stars is None or star not in MAJORS else star in stars
+    offsets={'palace_star':(0,), 'opposite_star':(6,), 'trine_star':(0,4,8),'sanfang_sizheng_star':(0,4,6,8)}.get(typ)
+    if offsets is None: return None
+    if any((b+i)%12 not in by for i in offsets): return None
+    vals=[seated(by.get((b+i)%12,{}),star) for i in offsets]
+    return True if True in vals else None if None in vals else False
 
 
 MAJORS=set('紫微 天机 太阳 武曲 天同 廉贞 天府 太阴 贪狼 巨门 天相 天梁 七杀 破军'.split())
 
-def evaluate(rec,by,layer,topic,text,limit,year,c):
-    outcomes=set();
+ORDINAL=re.compile(r'第([一二三四五六七八九十]+)年（(\d{4})\s*年）整体偏向[^。；！？\n]{0,64}，$')
+
+def heading_bound(text,start,rec,year):
+    # A forecast in year two of a multi-year paragraph is not evidence
+    # about the record's indexed age. Never bind it by array position.
+    heading=ORDINAL.search(text[max(0,start-100):start])
+    if not heading: return True
+    if heading[1]!='一' or not year: return False
+    j=rec.get('jz'); age=year.get('age'); ref=rec.get('refSolar')
+    if type(j) is not int or type(age) is not int or not isinstance(ref,str) or not re.match(r'^\d{4}-',ref): return False
+    solar=int(ref[:4]); births=[y for y in (solar-1,solar) if (y-4)%60==j]
+    return len(births)==1 and births[0]+age-1==int(heading[2])
+
+def evaluate(rec,by,layer,topic,text,limit,year,c,frozen=frozenset()):
+    outcomes=set(); parsed=False
     for q in sem.parse(text,layer,topic):
         lo,hi=q['span'];require(0<=lo<hi<=len(text));conds=q['condition']; exc=q['exception'];
+        parsed=True; c[layer+'_claims']+=1; c[layer+'_independent_success']+=1
+        key=(q['predicate'],q['subject'],q['modality'],'none',q['polarity']=='negative')
+        hit=not (conds or exc or q.get('qualifiers')) and (layer,topic,key) in frozen
+        c[layer+('_frozen_hit' if hit else '_new_readable')]+=1
+        behavior=any(a.get('type')=='behavior' for a in conds+exc)
+        if behavior: c[layer+'_behavior_premise_claims']+=1
+        if not heading_bound(text,lo,rec,year):
+            c[layer+'_ordinal_unbound']+=1; continue
         outcomes.add((q['subject'],q['predicate'],q['polarity'],q['modality'],json.dumps([conds,exc,q['condition_kind'],q.get('qualifiers')],sort_keys=True)))
-        c[layer+'_claims']+=1
-        if not conds or not by or topic not in r.old.PALACE: continue
-        if layer=='daxian' and (not interval(limit.get('age')) or palace(limit,by) is None): continue
+        if not (conds or exc) or not by or topic not in TOPIC_PALACE: continue
+        if layer=='daxian' and (not limit or not interval(limit.get('age')) or palace(limit,by) is None): continue
         if layer=='liunian' and (not limit or None in (palace(year,by),palace(year,by,'taisuiBranch','taisuiPalace'))): continue
-        vals=[atom_value(a,by,layer,topic,limit,year) for a in conds+exc];
+        atoms=conds+exc
+        vals=[atom_value(a,by,layer,topic,limit,year,rec) for a in atoms]
         if None in vals: continue
+        # Re-evaluate without model inputs: separate relations supported by
+        # FE structure alone from those that need the tagged version model.
+        derived=any(atom_value(a,by,layer,topic,limit,year) is None and not
+                    (a['type']=='sihua' and a['layer']=='daxian' and
+                     limit_profile(rec,limit,by)[2]=='observed') for a in atoms)
+        c[layer+('_version_derived_comparable' if derived else '_observable_comparable')]+=1
+        c[layer+'_chart_comparable_claims']+=1
+        if behavior: c[layer+'_behavior_chart_comparable']+=1
         facts=[dict(a,present=v) for a,v in zip(conds+exc,vals)]; result=sem.match_facts(q,facts)
+        if not conds:
+            c['exception_only_block' if result is False else 'exception_only_clear']+=1; continue
         if all(vals[:len(conds)]) and exc and all(vals[len(conds):]) and result is False: c['exception_block']+=1
-        if not all(vals[:len(conds)]) and result is False: c['observed_reverse']+=1
+        if not all(vals[:len(conds)]) and result is False: c['version_derived_reverse' if derived else 'observed_reverse']+=1
         if result is not True: continue
         c[layer+'_bound']+=1
         if exc: c['exception_clear']+=1
@@ -121,12 +244,14 @@ def evaluate(rec,by,layer,topic,text,limit,year,c):
         # These probes are explicitly counterfactual on a real parsed guard;
         # neither is counted as observed reverse or exception evidence.
         if q['condition_kind']=='necessary' and all(sem.match_facts(q,[f for f in facts if any(f.get(k)!=v for k,v in a.items())]) is not True for a in conds): c['necessary_deletion']+=1
-        if all(sem.match_facts(q,[dict(f,layer='natal' if layer!='natal' else 'liunian') for f in facts]) is not True for _ in (0,)): c['wrong_layer_withdrawal']+=1
+        if all(sem.match_facts(q,[dict(f,layer='natal' if a['layer']!='natal' else 'liunian') if {k:v for k,v in f.items() if k!='present'}==a else f for f in facts]) is not True for a in conds): c['wrong_layer_withdrawal']+=1
+        if all(sem.match_facts(q,[{k:v for k,v in f.items() if k!='layer'} if {k:v for k,v in f.items() if k!='present'}==a else f for f in facts]) is not True for a in conds): c['scope_removal_withdrawal']+=1
+    if not parsed: c[layer+'_unknown_segments']+=1
     return frozenset(outcomes)
 
 
 def gate(c):
-    return (all(c[k]>0 for k in [*(l+'_bound' for l in LAYERS),'daxian_full','negative_bound','exception_clear','exception_block','observed_reverse','necessary_deletion','wrong_layer_withdrawal']) and all(c[s+'_same']+c[s+'_different']>0 for s in ('minor_only','taisui_only')))
+    return (all(c[k]>0 for k in [*(l+'_bound' for l in LAYERS),'daxian_full','negative_bound','exception_clear','exception_block','observed_reverse','necessary_deletion','wrong_layer_withdrawal','scope_removal_withdrawal']) and all(c[s+'_same']+c[s+'_different']>0 for s in ('minor_only','taisui_only')))
 
 
 def run():

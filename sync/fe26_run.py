@@ -124,6 +124,8 @@ def scan(lines,n,shard,audit=None,prior=None,offset=0):
                         full=source!='unknown'; c['daxian_binding_'+source]+=1
                         c['daxian_full' if full else 'daxian_incomplete']+=1
                 before=tuple(c[layer+'_'+k] for k in ('claims','chart_comparable_claims','bound'))
+                if audit is not None and hasattr(audit,'inspect') and layer in ('natal','daxian'):
+                    audit.inspect(text,layer,topic,model,by,limit,c)
                 observations=evaluate(model,by,layer,topic,text,limit,year,c,frozen)
                 category=next((tag for i,k,tag in ((2,'bound','bound'),(1,'chart_comparable_claims','guard_not_met'),(0,'claims','unbound_claim')) if c[layer+'_'+k]>before[i]),'unparsed')
                 if rng.randrange(32)==0: c['random_'+layer+'_'+category]+=1
@@ -272,7 +274,7 @@ def run():
     shard=os.environ['SHARD']; require(re.fullmatch(r'(?:01|1[2-9]|[2-4]\d|5[0-8])',shard) and sys.platform=='linux' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ['GITHUB_REPOSITORY']==v25.REPO and os.environ['GITHUB_REF']=='refs/heads/main' and os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch')
     path=Path(os.environ['RUNNER_TEMP'])/'fe26'/(shard+'.zst'); repo,row,_=r.old.manifest(r.old.HERE/'state/final-edition.json',shard)
     require(repo==v25.REPO and path.is_file() and not path.is_symlink() and not (path.stat().st_mode&0o077) and path.stat().st_size==row['target_size'] and r.old.digest(path)==row['target_sha256'] and r.old.digest(r.old.DIMS)==r.frozen()['source']['dims_sha256'])
-    from fe26_campaign import execute
+    from fe261_campaign import execute
     with __import__('contextlib').closing(r.lines(path)) as stream: return execute(stream,shard,row['target_sha256'])
 
 

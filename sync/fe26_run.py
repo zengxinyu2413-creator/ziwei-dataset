@@ -1,5 +1,6 @@
 """Repository adapter regression. Never publish raw text, spans, keys or errors."""
 import itertools
+import random
 import json
 import os
 import re
@@ -89,13 +90,15 @@ def variables(minor,taisui,annual,other,observed,history,counts):
         bucket[active]=observed
 
 
-def scan(lines,n,shard):
+def scan(lines,n,shard,audit=None,prior=None,offset=0):
     c=Counter(); seen=set(); legacy=Counter(); cards=r.cards()
     frozen=frozenset((l,t,q) for l,t,_,q in cards)
     for seq,line in enumerate(lines,1):
         require(seq<=n); rec=json.loads(line,object_pairs_hook=r.old.unique); probe=r.rv.detect_schema(rec)
         slot,_,_=r.old.inspect_record(rec,probe,r.TOPICS,shard); require(slot not in seen); seen.add(slot)
-        r.recheck(rec,seq,cards,legacy,shard)
+        if prior is not None:
+            require(slot not in prior); prior.add(slot)
+        r.recheck(rec,offset+seq,cards,legacy,shard)
         dx=r.old.indexed(rec,probe,'daxian','step'); years=r.old.indexed(rec,probe,'liunian','age'); by={p['branch']:p for p in r.native(rec) or ()}; history={}
         for raw in rec.get('flow12',[]):
             if raw['b'] in by:
@@ -104,6 +107,8 @@ def scan(lines,n,shard):
         model={k:rec[k] for k in ('engine','jz','jzName','refSolar') if k in rec}
         model['verified_stems']=verified_stems(m for _,m in years.values())
         profiles={k:limit_profile(model,m,by) for k,(_,m) in dx.items()}
+        if audit is not None: audit.add_chart(model,by,dx,years,slot)
+        rng=random.Random((offset+seq)*1009+int(shard))
         def visit(layer,body,limit=None,year=None):
             for topic,text in body.items():
                 c[layer+'_segments']+=1
@@ -118,7 +123,11 @@ def scan(lines,n,shard):
                         source=profiles[limit['step']][2] if bound else 'unknown'
                         full=source!='unknown'; c['daxian_binding_'+source]+=1
                         c['daxian_full' if full else 'daxian_incomplete']+=1
+                before=tuple(c[layer+'_'+k] for k in ('claims','chart_comparable_claims','bound'))
                 observations=evaluate(model,by,layer,topic,text,limit,year,c,frozen)
+                category=next((tag for i,k,tag in ((2,'bound','bound'),(1,'chart_comparable_claims','guard_not_met'),(0,'claims','unbound_claim')) if c[layer+'_'+k]>before[i]),'unparsed')
+                if rng.randrange(32)==0: c['random_'+layer+'_'+category]+=1
+                if re.search('除非|例外|除外',text): c['exception_stratum_'+layer+'_'+category]+=1
                 if year and limit:
                     annual=r.annual(year,r.v23.STARS); variables(palace(year,by),palace(year,by,'taisuiBranch','taisuiPalace'),annual,(limit['step'],topic),observations,history,c)
         visit('natal',r.rv._natal_topics(rec,probe['natal_key']))
@@ -129,6 +138,8 @@ def scan(lines,n,shard):
         for key in ('independent_success','frozen_hit','new_readable','unknown_segments','behavior_premise_claims','chart_comparable_claims','behavior_chart_comparable'):
             c.setdefault(layer+'_'+key,0)
         require(c[layer+'_independent_success']==c[layer+'_frozen_hit']+c[layer+'_new_readable'])
+    for key,v in legacy.items():
+        if isinstance(key,tuple) and key[0]=='card': c['legacy_'+key[2]+'_'+key[3]]+=v
     c['charts']=n;c['v25_rechecked']=legacy['rechecked'];return c
 
 
@@ -219,6 +230,7 @@ def evaluate(rec,by,layer,topic,text,limit,year,c,frozen=frozenset()):
             c[layer+'_ordinal_unbound']+=1; continue
         outcomes.add((q['subject'],q['predicate'],q['polarity'],q['modality'],json.dumps([conds,exc,q['condition_kind'],q.get('qualifiers')],sort_keys=True)))
         if not (conds or exc) or not by or topic not in TOPIC_PALACE: continue
+        if re.search('例如|举例|示例|比如|假设|譬如|比方|打个比方',text): continue
         if layer=='daxian' and (not limit or not interval(limit.get('age')) or palace(limit,by) is None): continue
         if layer=='liunian' and (not limit or None in (palace(year,by),palace(year,by,'taisuiBranch','taisuiPalace'))): continue
         atoms=conds+exc
@@ -239,6 +251,8 @@ def evaluate(rec,by,layer,topic,text,limit,year,c,frozen=frozenset()):
         if not all(vals[:len(conds)]) and result is False: c['version_derived_reverse' if derived else 'observed_reverse']+=1
         if result is not True: continue
         c[layer+'_bound']+=1
+        if layer=='natal': c['natal_form_'+q['condition_kind']]+=1
+        if layer=='daxian' and type(limit.get('step')) is int and limit_profile(rec,limit,by)[2]!='unknown': c['daxian_step_condition']+=1
         if exc: c['exception_clear']+=1
         if q['polarity']=='negative': c['negative_bound']+=1
         # These probes are explicitly counterfactual on a real parsed guard;
@@ -258,10 +272,8 @@ def run():
     shard=os.environ['SHARD']; require(re.fullmatch(r'(?:01|1[2-9]|[2-4]\d|5[0-8])',shard) and sys.platform=='linux' and os.environ.get('GITHUB_ACTIONS')=='true' and os.environ['GITHUB_REPOSITORY']==v25.REPO and os.environ['GITHUB_REF']=='refs/heads/main' and os.environ['GITHUB_EVENT_NAME']=='workflow_dispatch')
     path=Path(os.environ['RUNNER_TEMP'])/'fe26'/(shard+'.zst'); repo,row,_=r.old.manifest(r.old.HERE/'state/final-edition.json',shard)
     require(repo==v25.REPO and path.is_file() and not path.is_symlink() and not (path.stat().st_mode&0o077) and path.stat().st_size==row['target_size'] and r.old.digest(path)==row['target_sha256'] and r.old.digest(r.old.DIMS)==r.frozen()['source']['dims_sha256'])
-    n=32 if shard=='01' else 8640
-    with __import__('contextlib').closing(r.lines(path)) as stream: c=scan(itertools.islice(stream,n) if shard=='01' else stream,n,shard)
-    ok=gate(c);print('FE26_RECEIPT '+json.dumps(dict(shard=shard,commit=os.environ['GITHUB_SHA'],run=os.environ['GITHUB_RUN_ID'],attempt=os.environ['GITHUB_RUN_ATTEMPT'],real=dict(c),passed=ok),sort_keys=True),flush=True)
-    return 0 if ok else 2
+    from fe26_campaign import execute
+    with __import__('contextlib').closing(r.lines(path)) as stream: return execute(stream,shard,row['target_sha256'])
 
 
 if __name__=='__main__':

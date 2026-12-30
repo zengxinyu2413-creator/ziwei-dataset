@@ -3,15 +3,20 @@ name: FE 2.6 bounded check
   workflow_call:
     inputs:
       shard: {type: string, required: true}
+      frozen: {type: string, default: ''}
+    outputs:
+      frozen: {value: '${{ jobs.check.outputs.frozen }}'}
 permissions: {}
 jobs:
   check:
     if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.private == false && github.event_name == 'workflow_dispatch' && github.workflow == 'FE 2.6 restricted adapter regression'
     runs-on: ubuntu-24.04
+    outputs: {frozen: '${{ steps.real.outputs.frozen }}'}
     timeout-minutes: 350
     permissions: {contents: write} # draft asset GET only; no token in parser step
     env:
       SHARD: ${{ inputs.shard }}
+      FROZEN: ${{ inputs.frozen }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -22,13 +27,14 @@ jobs:
           [[ "$SHARD" =~ ^(01|1[2-9]|[2-4][0-9]|5[0-8])$ ]]
           umask 077
           mkdir "$RUNNER_TEMP/fe26"
-          (cd sync && python3 -B -m unittest test_fe25_run test_fe25_natal test_fe26_sem test_fe26_run)
+          (cd sync && python3 -B -m unittest discover -p 'test_fe26*.py')
           python3 -m venv "$RUNNER_TEMP/fe26/env"
           "$RUNNER_TEMP/fe26/env/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
       - name: GET repository asset
         env: {GH_TOKEN: '${{ github.token }}'}
         run: umask 077; python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe26/$SHARD.zst"
       - name: Real regression receipt
+        id: real
         run: umask 077; ulimit -c 0; "$RUNNER_TEMP/fe26/env/bin/python" -B sync/fe26_run.py
       - if: always()
         run: rm -rf -- "${RUNNER_TEMP:?}/fe26"

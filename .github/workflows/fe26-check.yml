@@ -35,6 +35,6 @@ jobs:
         run: umask 077; python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe26/$SHARD.zst"
       - name: Real regression receipt
         id: real
-        run: umask 077; ulimit -c 0; "$RUNNER_TEMP/fe26/env/bin/python" -B sync/fe26_run.py
+        run: umask 077; ulimit -c 0; "$RUNNER_TEMP/fe26/env/bin/python" -B sync/fe262_diag.py
       - if: always()
         run: rm -rf -- "${RUNNER_TEMP:?}/fe26"

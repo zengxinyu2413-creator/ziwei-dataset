@@ -1,5 +1,12 @@
 name: FE 2.6 restricted adapter regression
-'on': workflow_dispatch
+'on':
+  workflow_dispatch:
+    inputs:
+      pilot_only:
+        type: boolean
+        description: 'Run the existing scored 01 pilot only, with no expansion'
+        default: true
+        required: true
 permissions: {}
 concurrency:
   group: fe26-main
@@ -12,6 +19,7 @@ jobs:
     with: {shard: '01'}
   verify:
     needs: pilot
+    if: success() && inputs.pilot_only == false && needs.pilot.outputs.frozen != ''
     strategy:
       fail-fast: false
       max-parallel: 4

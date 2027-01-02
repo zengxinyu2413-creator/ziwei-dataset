@@ -1,6 +1,7 @@
 """Annual attribution diagnostics. Text labels are not independent gold. No raw output."""
 import re
-from fe261_trial import Audit, observations, differs, classify, CONFIG
+from fe261_trial import Audit, differs, classify, CONFIG
+from fe_b18_routes import observations_b18
 from fe261_routes import RISK
 from fe261_binding import inspect
 
@@ -24,7 +25,7 @@ class Diagnostic(Audit):
             left,right=map(set,pair); keys=sorted(k for k in ps if k[1]==step); donor=ps[keys[(keys.index((a,step))+1)%len(keys)]] if len(keys)>1 else None
             for kind,opts,expect in [('minor',left-right,'minor_only'),('taisui',right-left,'taisui_only'),('absent',MAJORS-left-right,'neither')]:
                 if not opts:continue
-                rd=observations('本宫有'+min(opts))[0]; actual=classify(s,rd); c['ctrl_'+kind+'_n']+=1;c['ctrl_'+kind+'_ok']+=actual==expect
+                rd=self.read_observations('本宫有'+min(opts))[0]; actual=classify(s,rd); c['ctrl_'+kind+'_n']+=1;c['ctrl_'+kind+'_ok']+=actual==expect
                 if kind=='absent':continue
                 c['ctrl_swap_n']+=1;c['ctrl_swap_ok']+=classify(s,rd,True)==('taisui_only' if kind=='minor' else 'minor_only')
                 for arm,d in [('year',donor),('chart',self.prev.get((a,step)))]:
@@ -35,7 +36,7 @@ class Diagnostic(Audit):
 
     def score(self,text,p,year,chart):
         c=self.c; eligible=any(differs(p,i) for i in (0,1)); labelled=bool(LABEL.search(text)); c['label_present']+=labelled
-        rd,_,ref=observations(text)
+        rd,_,ref=self.read_observations(text)
         reason=('missing_label' if not labelled else 'scope_unresolved' if SCOPE.search(text) and not ref else 'syntax_failed' if HEAD.search(text) and not rd else 'semantic_unbound' if not ref else 'facts_unavailable' if any(not differs(p,i) for i,_ in rd) else 'reference_bound')
         c['first_'+reason]+=1;c['eligible_with_any_label']+=eligible and labelled
         # Independent unlabelled assertions can test specificity, never accuracy.
@@ -59,11 +60,22 @@ class Diagnostic(Audit):
         out['passed'] &= all(controls[k]==1 for k in ('minor','taisui','absent','swap')) and all(controls[k] is not None and controls[k]>=.25 for k in ('year','chart'))
         return out
 
+class B19Diagnostic(Diagnostic):
+    """Use the same reader for diagnostic counters, controls and the real score."""
+    route_version = 'b19-colon-positive-v1'
+    read_observations = staticmethod(observations_b18)
+
+    def result(self, n):
+        result = super().result(n)
+        result["route_version"] = self.route_version
+        return result
+
+
 if __name__=='__main__':
     import sys,fe261_campaign,fe26_run
     # Install only in this separate CLI process. Reuse frozen stream validation,
     # all four block gates and original exit codes without changing the old CLI.
-    fe261_campaign.Experiment=Diagnostic
+    fe261_campaign.Experiment=B19Diagnostic
     try: status=fe26_run.run()
     except Exception: sys.exit('FE262_FAILED verification_or_schema')
     sys.exit(status)

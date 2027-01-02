@@ -27,7 +27,7 @@ PAIR = re.compile('(?P<scope>'+old._alt(LAYERS)+')?'+S+'[与和]'+S.replace('<st
 RULES = [(re.compile(expr), typ) for typ, expr in [
     ('opposite_star', FULL_P+'(?:的)?对宫(?:坐守|有|坐)'+S),
     ('sihua', FULL_P+S+'化(?P<transform>[禄权科忌])坐守'),
-    ('palace_star', S+'(?:坐守|坐|入|在)'+P),('palace_star', P+'(?:坐守|有|坐)'+S),
+    ('palace_star', S+'(?:实坐|坐守|坐|入|在)'+P),('palace_star', P+'(?:实坐|坐守|有|坐)'+S),
     ('borrowed_star',P+'借(?:入)?对宫'+S), ('trine_star',P+'三方(?:会照|见|会|有)'+S),
     ('sanfang_sizheng_star',P+'三方四正(?:会照|见|会|有)'+S),
     ('sihua',S+'化(?P<transform>[禄权科忌])(?:入'+P+')?'),

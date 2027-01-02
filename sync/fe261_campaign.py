@@ -11,7 +11,10 @@ class Experiment(Audit):
 
 def freeze():
     _,row,_=v.r.old.manifest(v.r.old.HERE/'state/final-edition.json','01')
-    return dict(algorithm=os.environ['GITHUB_SHA'],run=os.environ['GITHUB_RUN_ID'],config=CONFIG,pilot=row['target_sha256'])
+    frozen=dict(algorithm=os.environ['GITHUB_SHA'],run=os.environ['GITHUB_RUN_ID'],config=CONFIG,pilot=row['target_sha256'])
+    if getattr(Experiment, 'route_version', None):
+        frozen['route_version']=Experiment.route_version
+    return frozen
 
 def measure(lines,n,shard,seen,offset):
     a=Experiment();c=v.scan(lines,n,shard,a,seen,offset);routes=a.result(n)

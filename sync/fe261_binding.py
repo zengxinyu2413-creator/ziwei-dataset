@@ -24,9 +24,11 @@ def inspect(text,layer,topic,model,by,limit,c):
         if not g or g[1]=='除非':continue
         guard=sem._atoms(g[2].removesuffix('时') if g[1]=='当' else g[2],layer);kind='necessary' if g[1]=='只有' else 'sufficient'
         if guard:tick('condition')
-        body=g[3];link=re.match('才|就|则',body)
-        if (kind=='necessary')!=bool(link and link[0]=='才'):continue
-        if link:body=body[link.end():]
+        # Share the semantic parser's object-aware linker. Preserve the object
+        # in e.g. 事业才稳定. An affirmed guard is not proof of this outcome.
+        body=g[3];link=sem._link.fullmatch(body)
+        if (kind=='necessary')!=bool(link and link[2]=='才'):continue
+        if link:body=(link[1] or '')+link[3]
         # Conserve negation as an operator on this exact structural predicate only.
         neg=body.startswith('并非'); body=body[2:] if neg else body
         outcome=sem._atoms(body,layer)
@@ -51,6 +53,12 @@ def inspect(text,layer,topic,model,by,limit,c):
         if None in gv+ev+ov:continue
         tick('decidable');
         if exc and all(ev):tick('exception_block');continue
+        # Guard and consequent may be the same canonical atoms in a
+        # different order. Do not count a restatement as corroboration.
+        premises, conclusions = (outcome, guard) if kind=='necessary' else (guard, outcome)
+        if not neg and all(item in premises for item in conclusions):
+            tick('restatement')
+            continue
         # Necessary: outcome => guard. Sufficient: guard => outcome.
         o=all(ov)!=neg; ant,cons=(o,all(gv)) if kind=='necessary' else (all(gv),o)
         tick('conflict' if ant and not cons else 'corroborated' if ant else 'antecedent_false')

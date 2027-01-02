@@ -40,9 +40,10 @@ def differs(sig,i):
     p=sig[i];return p.reason=='ok' and all(g[0] is not None for g in p.groups) and p.groups[0][0]!=p.groups[1][0]
 
 class Audit:
+    read_observations=staticmethod(observations)
     def __init__(self):self.c=Counter();self.prev={};self.last=None
     def score(self,text,p,year,chart):
-        c=self.c; rd,raw,ref=observations(text); outcome={}; eligible=any(differs(p,i) for i in (0,1)); c['eligible_segments']+=eligible
+        c=self.c; rd,raw,ref=self.read_observations(text); outcome={}; eligible=any(differs(p,i) for i in (0,1)); c['eligible_segments']+=eligible
         for arm,s in zip(ARMS,(p,p,p,year,chart)):
             ok=rd and all(differs(p,i) and differs(s,i) for i,_ in rd)
             if arm.startswith('wrong') and ok and all(s[i]==p[i] for i,_ in rd):ok=False

@@ -1,0 +1,27 @@
+name: B17 01 colon detail
+on: workflow_dispatch
+permissions: {}
+jobs:
+  diagnostics:
+    if: github.repository == 'zengxinyu2413-creator/ziwei-dataset' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions: {contents: write} # only authenticated HTTP operation is GET of existing draft asset
+    env: {SHARD: '01', PYTHONDONTWRITEBYTECODE: '1'}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false, lfs: false}
+      - name: Software regression
+        run: |
+          umask 077
+          mkdir "$RUNNER_TEMP/fe26"
+          (cd sync && python3 -B -m unittest discover -p 'test_fe26*.py')
+          python3 -m venv "$RUNNER_TEMP/fe26/env"
+          "$RUNNER_TEMP/fe26/env/bin/pip" install --only-binary=:all: --no-cache-dir zstandard==0.23.0
+      - name: GET pinned repository asset
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: umask 077; python3 -B sync/fe_4g_fetch.py "$RUNNER_TEMP/fe26/01.zst"
+      - name: Bounded diagnostics (not expansion approval)
+        run: umask 077; ulimit -c 0; "$RUNNER_TEMP/fe26/env/bin/python" -B sync/fe26_b17_detail.py
+      - if: always()
+        run: rm -rf -- "${RUNNER_TEMP:?}/fe26"

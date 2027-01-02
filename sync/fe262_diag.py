@@ -60,14 +60,55 @@ class Diagnostic(Audit):
         out['passed'] &= all(controls[k]==1 for k in ('minor','taisui','absent','swap')) and all(controls[k] is not None and controls[k]>=.25 for k in ('year','chart'))
         return out
 
+# Diagnostics on the original eligible segments only. A readable fragment
+# never becomes a new reference. The existing reader and gates stay intact.
+def _b21_bucket(text, reader, referenced):
+    minor, annual = '小限' in text, '太岁' in text
+    marker = 'both' if minor and annual else 'minor' if minor else 'taisui' if annual else 'none'
+    if marker=='none':
+        return marker,'no_label'
+    if len(text)>32768:
+        return marker,'too_long'
+    if referenced:
+        return marker,'referenced'
+    # Presence in a quotation, an exception, or a separate year is possible.
+    # Inspect syntax only, never release a fragment as externally valid.
+    units=[s.strip() for s in re.split(r'[。；;！!\r\n]',text) if s.strip()]
+    if len(units)>1 and any(LABEL.search(s) and reader(s)[2] for s in units):
+        return marker,'partial_only'
+    if SCOPE.search(text):
+        return marker,'risk_marker'
+    return marker,'other_syntax'
+
 class B19Diagnostic(Diagnostic):
     """Use the same reader for diagnostic counters, controls and the real score."""
     route_version = 'b19-colon-positive-v1'
     read_observations = staticmethod(observations_b18)
 
+    def score(self, text, p, year, chart):
+        seen, refs = self.c["eligible_segments"], self.c["reference"]
+        scored = super().score(text,p,year,chart)
+        if self.c["eligible_segments"]>seen:
+            marker,bucket = _b21_bucket(text,self.read_observations,self.c["reference"]>refs)
+            self.c['b21_'+marker+'_marker']+=1
+            self.c['b21_'+bucket]+=1
+        return scored
+
     def result(self, n):
         result = super().result(n)
         result["route_version"] = self.route_version
+        c = self.c
+        kinds = ('no_label','too_long','referenced','partial_only','risk_marker','other_syntax')
+        bins = {k:c['b21_'+k] for k in kinds}
+        markers = {k:c['b21_'+k+'_marker'] for k in ('none','minor','taisui','both')}
+        total = c['eligible_segments']
+        if (sum(bins.values())!=total or sum(markers.values())!=total or
+                bins['referenced']!=c['reference'] or
+                total-markers['none']!=result['label_upper_bound']):
+            raise ValueError('B21_DENOMINATOR')
+        result['b21'] = dict(bins,segments=total,markers=markers,
+                              minor_upper=markers['minor']+markers['both'],
+                              taisui_upper=markers['taisui']+markers['both'])
         return result
 
 

@@ -162,6 +162,8 @@ def seated(p,star):
     stars=p.get(group)
     return None if stars is None else star in stars
 
+PALACE_ALIASES = {'事业':'官禄','交友':'仆役'}
+
 def atom_value(atom,by,layer,topic,limit,year,rec=None):
     scope=atom.get('layer'); typ=atom.get('type'); star=atom.get('star'); anchors={p['name']:b for b,p in by.items()}; ming=anchors.get('命宫')
     if ming is None or (scope!=layer and not (layer=='liunian' and scope in ('xiaoxian','taisui'))): return None
@@ -171,7 +173,7 @@ def atom_value(atom,by,layer,topic,limit,year,rec=None):
     elif scope=='taisui': anchor=palace(year or {},by,'taisuiBranch','taisuiPalace')
     else: anchor=None
     p=atom.get('palace'); name=p if p in anchors else (p[:-1] if p and p.endswith('宫') else None)
-    name={'事业':'官禄','交友':'仆役'}.get(name,name)
+    name=PALACE_ALIASES.get(name,name)
     b=(anchor+anchors[name]-ming)%12 if name in anchors and anchor is not None else None
     if typ=='sihua':
         if scope in ('liunian','taisui') and year:
@@ -237,7 +239,16 @@ def evaluate(rec,by,layer,topic,text,limit,year,c,frozen=frozenset()):
         if layer=='liunian' and (not limit or None in (palace(year,by),palace(year,by,'taisuiBranch','taisuiPalace'))): continue
         atoms=conds+exc
         vals=[atom_value(a,by,layer,topic,limit,year,rec) for a in atoms]
-        if None in vals: continue
+        # Supplemental accounting only. A default anchor is not a textual reference.
+        if layer=='liunian':
+            if any(a.get('layer')=='liunian' and a.get('palace') for a in atoms):
+                c['b21_annual_default_anchor']+=1
+            if any(a.get('layer') in ('xiaoxian','taisui') for a in atoms):
+                c['b21_annual_explicit_route_atom']+=1
+        if None in vals:
+            c[layer+('_b21_nonchart_atom' if any(a['type'] in ('behavior','situation') for a in atoms)
+                     else '_b21_fact_unresolved')]+=1
+            continue
         # Re-evaluate without model inputs: separate relations supported by
         # FE structure alone from those that need the tagged version model.
         derived=any(atom_value(a,by,layer,topic,limit,year) is None and not
@@ -250,7 +261,11 @@ def evaluate(rec,by,layer,topic,text,limit,year,c,frozen=frozenset()):
         if not conds:
             c['exception_only_block' if result is False else 'exception_only_clear']+=1; continue
         if all(vals[:len(conds)]) and exc and all(vals[len(conds):]) and result is False: c['exception_block']+=1
-        if not all(vals[:len(conds)]) and result is False: c['version_derived_reverse' if derived else 'observed_reverse']+=1
+        if not all(vals[:len(conds)]) and result is False:
+            # Preserve legacy counters. Neither bucket observes the opposite outcome.
+            c['version_derived_reverse' if derived else 'observed_reverse']+=1
+            c[layer+('_b21_guard_false_exception_active' if exc and all(vals[len(conds):])
+                     else '_b21_guard_false_other')]+=1
         if result is not True: continue
         c[layer+'_bound']+=1
         if layer=='natal': c['natal_form_'+q['condition_kind']]+=1
